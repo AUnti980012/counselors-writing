@@ -41,8 +41,8 @@ def resolve_sibling_skill(name: str, *, skills_dir: str = None,
             return candidate
     # 同父目录探测：<skills>/fudaoyuan-baokuan/scripts/core/compat.py
     # parents[0]=core [1]=scripts [2]=fudaoyuan-baokuan [3]=<skills>（兄弟 skill 所在层）
-    base = Path(base_dir) if base_dir else Path(__file__).resolve()
-    parent = base.parents[3]
+    from core.paths import ROOT
+    parent = Path(base_dir).parents[3] if base_dir else ROOT.parent
     candidate = parent / name
     if candidate.is_dir():
         return candidate

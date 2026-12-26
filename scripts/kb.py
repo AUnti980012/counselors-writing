@@ -1335,15 +1335,16 @@ def cmd_test(_args):
     """跑全套测试（step 21 门禁：unittest discover）。退出码透传。"""
     import subprocess
 
-    from core.paths import SCRIPTS_DIR
+    from core.paths import SCRIPTS_DIR, TESTS_DIR
 
     import os
     import tempfile
     # 包内自检不许读写辅导员的真实资料。
     with tempfile.TemporaryDirectory() as scratch:
         return subprocess.call(
-            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
-            cwd=str(SCRIPTS_DIR), env={**os.environ, "CW_HOME": scratch})
+            [sys.executable, "-B", "-m", "unittest", "discover",
+             "-s", str(TESTS_DIR), "-t", str(SCRIPTS_DIR)],
+            cwd=str(SCRIPTS_DIR), env={**os.environ, "CW_HOME": scratch, "PYTHONDONTWRITEBYTECODE": "1"})
 
 
 class KbArgumentParser(argparse.ArgumentParser):

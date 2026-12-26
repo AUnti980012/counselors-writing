@@ -1,5 +1,5 @@
 """两条写作入口与文章审校共用完整稿要求，短任务保持独立。"""
-from pathlib import Path
+from core.paths import resource
 import unittest
 from core.audit import build_audit_prompt_with_budget, draft_fulltext
 from core.output import render_draft
@@ -29,7 +29,7 @@ class ArticleProseTests(unittest.TestCase):
                 self.assertNotIn("1800～3000", prompt)
 
     def test_full_article_is_preserved_in_review_and_rendering(self):
-        original = (Path(__file__).resolve().parents[2] / "assets/article-example.md").read_text(encoding="utf-8")
+        original = resource("assets/article-example.md").read_text(encoding="utf-8")
         title, *paragraphs = original.strip().split("\n\n")
         draft = DraftRecord(draft_id="drf-article", title=title[2:],
                             sections=[{"content": t} for t in paragraphs])

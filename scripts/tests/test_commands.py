@@ -13,7 +13,7 @@ from pathlib import Path
 
 from core import commands as cmd_mod
 from core.errors import EXIT_OK, EXIT_USAGE
-from core.paths import ROOT
+from core.paths import resource
 
 ALL_NAMES = ["cw-hot", "cw-research", "cw-write", "cw-audit", "cw-topic",
              "cw-revise", "cw-library", "cw-export", "cw-status",
@@ -53,15 +53,14 @@ class SpecCompletenessTests(unittest.TestCase):
 
 class ContractFileConsistencyTests(unittest.TestCase):
     def test_each_spec_has_command_file(self):
-        cmds_dir = ROOT / "commands"
         for name in ALL_NAMES:
-            f = cmds_dir / f"{name}.md"
+            f = resource(f"commands/{name}.md")
             self.assertTrue(f.exists(), f"缺命令文件 {f}")
 
     def test_command_files_reference_real_cli(self):
         """每个命令文件正文引用真实 kb.py / cw.py 子命令（不引用空壳）。"""
         for name in ALL_NAMES:
-            text = (ROOT / "commands" / f"{name}.md").read_text(encoding="utf-8")
+            text = resource(f"commands/{name}.md").read_text(encoding="utf-8")
             self.assertTrue(("kb.py" in text) or ("cw.py" in text),
                             f"{name}.md 未引用任何真实 CLI 子命令")
 

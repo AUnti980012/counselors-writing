@@ -21,15 +21,13 @@ from pathlib import Path
 
 from core.atomic import atomic_write_bytes, atomic_write_json
 
-# 相对本脚本的仓库根（scripts/ 的上一级）
-REPO_ROOT = Path(__file__).resolve().parent.parent
-from core.paths import KNOWLEDGE_DIR as KNOWLEDGE, SEED_PATH
+from core.paths import FLAT, ROOT as REPO_ROOT, KNOWLEDGE_DIR as KNOWLEDGE, SEED_PATH, USER_ROOT
 
 # 兜底 URL：无独立来源 URL 的实体（风格/审核等）统一回指仓库
 FALLBACK_URL = "https://github.com/AUnti980012/counselors-writing"
 
 # 默认输出到 RhineLabUI 的 content/archives.json
-DEFAULT_OUT = REPO_ROOT / "visualization" / "rhinelab" / "content" / "archives.json"
+DEFAULT_OUT = USER_ROOT / "cache/viewer/archives.json" if FLAT else REPO_ROOT / "visualization/rhinelab/content/archives.json"
 
 CATEGORIES = ["案例档案", "选题档案", "来源档案", "审核档案", "风格档案"]
 

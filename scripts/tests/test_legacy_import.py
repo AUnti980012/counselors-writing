@@ -8,7 +8,7 @@ from core import db
 from core.legacy_import import LegacyImporter
 from core.repo import Repository
 
-FIXTURES = Path(__file__).parent / "fixtures" / "legacy"
+from tests.fixture_paths import fixture
 
 
 class LegacyImportTests(unittest.TestCase):
@@ -21,9 +21,9 @@ class LegacyImportTests(unittest.TestCase):
         self.backup_dir = root / "backups"
         self.importer = LegacyImporter(
             self.repo,
-            case_file=FIXTURES / "cases.jsonl",
-            style_file=FIXTURES / "style_index.json",
-            school_file=FIXTURES / "school.json",
+            case_file=fixture("legacy", "cases.jsonl"),
+            style_file=fixture("legacy", "style_index.json"),
+            school_file=fixture("legacy", "school.json"),
             backup_dir=root / "backups",
         )
 
@@ -115,12 +115,12 @@ class LegacyImportTests(unittest.TestCase):
         backup = Path(report["backup_dir"])
         self.assertTrue(str(backup).startswith(str(self.backup_dir)),
                         "备份必须落在注入的 backup_dir（不碰真实仓库）")
-        self.assertTrue((backup / "cases.jsonl").exists())
-        self.assertTrue((backup / "style_index.json").exists())
-        self.assertTrue((backup / "school.json").exists())
+        self.assertTrue((backup / fixture("legacy", "cases.jsonl").name).exists())
+        self.assertTrue((backup / fixture("legacy", "style_index.json").name).exists())
+        self.assertTrue((backup / fixture("legacy", "school.json").name).exists())
 
     def test_legacy_files_untouched(self):
-        before = FIXTURES / "cases.jsonl"
+        before = fixture("legacy", "cases.jsonl")
         original = before.read_text(encoding="utf-8")
         self._import()
         self.assertEqual(before.read_text(encoding="utf-8"), original, "旧文件绝不改写")

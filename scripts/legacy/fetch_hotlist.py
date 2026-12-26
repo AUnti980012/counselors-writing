@@ -7,7 +7,8 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if Path(__file__).resolve().parent.name == "legacy":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.encoding import reconfigure_utf8
 from core.hotlist import cli_main

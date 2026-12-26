@@ -1,7 +1,6 @@
 """从独立工作目录运行真实 CLI，验证简化流程不跳过审核。"""
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from core.schema import DraftRecord
+from core.paths import SCRIPTS_DIR
 from tests.test_audit import VALID_AUDIT
 
 
@@ -17,10 +17,6 @@ class ShortWorkflowTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        scripts = Path(__file__).resolve().parents[1]
-        shutil.copytree(scripts / "core", self.root / "scripts/core",
-                        ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy(scripts / "kb.py", self.root / "scripts")
         self.cli("db", "init")
         self.draft = self.root / "data/knowledge/articles/drf-demo.json"
         self.draft.parent.mkdir(parents=True, exist_ok=True)
@@ -32,7 +28,7 @@ class ShortWorkflowTests(unittest.TestCase):
         self.draft.write_text(draft.model_dump_json(), encoding="utf-8")
 
     def cli(self, *args, stdin="", code=0):
-        r = subprocess.run([sys.executable, "scripts/kb.py", *args], cwd=self.root, env={**os.environ, "CW_HOME": str(self.root)},
+        r = subprocess.run([sys.executable, str(SCRIPTS_DIR / "kb.py"), *args], cwd=self.root, env={**os.environ, "CW_HOME": str(self.root)},
                            input=stdin, capture_output=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, code, r.stderr + r.stdout)
         return json.loads(r.stdout) if r.stdout else None

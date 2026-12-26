@@ -5,18 +5,26 @@ import os
 import sys
 from pathlib import Path
 
-# scripts/core/paths.py → parents[0]=core, [1]=scripts, [2]=skill 根目录
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS_DIR = ROOT / "scripts"
-CORE_DIR = SCRIPTS_DIR / "core"
-TESTS_DIR = SCRIPTS_DIR / "tests"
+# 单层发行包在构建时将核心模块命名为 cw_core_*.py，源码目录结构不变。
+FLAT = Path(__file__).name == "cw_core_paths.py"
+ROOT = Path(__file__).resolve().parents[0 if FLAT else 2]
+SCRIPTS_DIR = ROOT if FLAT else ROOT / "scripts"
+CORE_DIR = SCRIPTS_DIR if FLAT else SCRIPTS_DIR / "core"
+TESTS_DIR = SCRIPTS_DIR if FLAT else SCRIPTS_DIR / "tests"
+VIEWER = ROOT / ("viewer.html.gz" if FLAT else "visualization/portable/viewer.html.gz")
+
+
+def resource(relative: str) -> Path:
+    """包内静态资源只在根目录查找。运行时个人资料另存。"""
+    return ROOT / (Path(relative).name if FLAT else relative)
+
 
 # 安装版把用户数据放到技能目录外，更新代码不会替换原知识库。
 # 源码版沿用原目录，测试和多账号环境可显式隔离。
 def user_root() -> Path:
     if os.environ.get("CW_HOME"):
         return Path(os.environ["CW_HOME"]).expanduser().resolve()
-    if not (ROOT / "visualization/portable/viewer.html.gz").is_file():
+    if not FLAT and not VIEWER.is_file():
         return ROOT
     if sys.platform == "darwin":
         base = Path.home() / "Library/Application Support"
@@ -29,10 +37,10 @@ def user_root() -> Path:
 
 USER_ROOT = user_root()
 DATA_DIR = USER_ROOT / "data"
-SCHEMAS_DIR = ROOT / "data/schemas"
+SCHEMAS_DIR = ROOT if FLAT else ROOT / "data/schemas"
 KNOWLEDGE_DIR = DATA_DIR / "knowledge"
 STYLES_DIR = KNOWLEDGE_DIR / "styles"
-SEED_PATH = ROOT / "data/knowledge/styles/seed.json"
+SEED_PATH = resource("data/knowledge/styles/seed.json")
 
 # M2 起使用：registry / artifacts / index.db / backups
 REGISTRY_DIR = DATA_DIR / "registry"

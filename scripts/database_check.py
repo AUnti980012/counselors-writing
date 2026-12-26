@@ -24,11 +24,11 @@ import webbrowser
 from pathlib import Path
 
 from core.atomic import atomic_write_bytes
-from core.paths import USER_ROOT
+from core.paths import USER_ROOT, VIEWER, ROOT, SCRIPTS_DIR
 from export_rhinelab import DEFAULT_OUT, build_content
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-EXPORT_SCRIPT = REPO_ROOT / "scripts" / "export_rhinelab.py"
+REPO_ROOT = ROOT
+EXPORT_SCRIPT = SCRIPTS_DIR / "export_rhinelab.py"
 RHINELAB_DIR = DEFAULT_OUT.parent.parent
 
 
@@ -96,7 +96,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     rhinelab_dir = Path(args.rhinelab_dir).expanduser().resolve()
-    template = rhinelab_dir.parent / "portable/viewer.html.gz"
+    template = VIEWER
     if rhinelab_dir == RHINELAB_DIR.resolve() and template.is_file():
         try:
             path = portable_view(template, USER_ROOT / "cache/viewer/archives.html", build_content())

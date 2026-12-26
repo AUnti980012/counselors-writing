@@ -8,10 +8,11 @@ from pathlib import Path
 
 from core.schema import SCHEMA_VERSION
 
-SCRIPTS = Path(__file__).resolve().parents[1]
+from core.paths import SCRIPTS_DIR as SCRIPTS, FLAT
+from tests.fixture_paths import fixture
 KB = SCRIPTS / "kb.py"
 BOOTSTRAP = SCRIPTS / "bootstrap.py"
-FIXTURES = Path(__file__).parent / "fixtures"
+
 
 ENV = dict(os.environ)
 ENV["PYTHONUTF8"] = "1"
@@ -26,7 +27,7 @@ def run(script: Path, *args: str, stdin: str = "") -> subprocess.CompletedProces
 
 class CliTests(unittest.TestCase):
     def test_validate_valid_exit_0(self):
-        data = (FIXTURES / "case" / "valid.json").read_text(encoding="utf-8")
+        data = (fixture("case", "valid.json")).read_text(encoding="utf-8")
         r = run(KB, "validate", "case", stdin=data)
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
@@ -34,7 +35,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(out["errors"], [])
 
     def test_validate_invalid_exit_2(self):
-        data = (FIXTURES / "case" / "invalid-fact-no-evidence.json").read_text(encoding="utf-8")
+        data = (fixture("case", "invalid-fact-no-evidence.json")).read_text(encoding="utf-8")
         r = run(KB, "validate", "case", stdin=data)
         self.assertEqual(r.returncode, 2, r.stderr)
         out = json.loads(r.stdout)
@@ -132,13 +133,13 @@ class M3CliUsageTests(unittest.TestCase):
 
     def test_legacy_hotlist_wrapper_usage(self):
         """legacy 薄封装：xinbang 移除后报错指引（C-01），exit 1。"""
-        legacy = SCRIPTS / "legacy" / "fetch_hotlist.py"
+        legacy = (SCRIPTS if FLAT else SCRIPTS / "legacy") / "fetch_hotlist.py"
         r = run(legacy, "xinbang")
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("新榜已移除", r.stderr)
 
     def test_legacy_article_wrapper_usage(self):
-        legacy = SCRIPTS / "legacy" / "fetch_article.py"
+        legacy = (SCRIPTS if FLAT else SCRIPTS / "legacy") / "fetch_article.py"
         r = run(legacy)
         self.assertEqual(r.returncode, 2, msg="V1 语义：缺 URL exit 2（stderr: %s）" % r.stderr)
 

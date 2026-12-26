@@ -6,7 +6,7 @@ from pathlib import Path
 from core.schema import ENTITIES
 from core.validate import validate_entity
 
-FIXTURES = Path(__file__).parent / "fixtures"
+from tests.fixture_paths import fixture, invalid_files
 
 
 def _load(p: Path):
@@ -18,11 +18,8 @@ class FixtureSweepTests(unittest.TestCase):
 
     def test_valid_minimal_edge_pass(self):
         for entity in ENTITIES:
-            d = FIXTURES / entity
-            if not d.exists():
-                continue
             for name in ("valid.json", "minimal.json", "edge.json"):
-                p = d / name
+                p = fixture(entity, name)
                 if not p.exists():
                     continue
                 ok, errors = validate_entity(entity, _load(p))
@@ -30,10 +27,7 @@ class FixtureSweepTests(unittest.TestCase):
 
     def test_invalid_fixtures_fail(self):
         for entity in ENTITIES:
-            d = FIXTURES / entity
-            if not d.exists():
-                continue
-            for p in sorted(d.glob("invalid-*.json")):
+            for p in invalid_files(entity):
                 ok, errors = validate_entity(entity, _load(p))
                 self.assertFalse(ok, f"{entity}/{p.name} 应失败")
                 self.assertTrue(errors, f"{entity}/{p.name} 失败但无错误详情")
@@ -58,7 +52,7 @@ class FixtureSweepTests(unittest.TestCase):
             ("document", "invalid-section-range.json"): ("msg", "char_end"),
         }
         for (entity, filename), (where, needle) in cases.items():
-            ok, errors = validate_entity(entity, _load(FIXTURES / entity / filename))
+            ok, errors = validate_entity(entity, _load(fixture(entity, filename)))
             self.assertFalse(ok)
             haystack = " ".join(e.path for e in errors) if where == "path" else " ".join(e.message for e in errors)
             self.assertIn(needle, haystack, f"{entity}/{filename} 未命中预期原因 {needle!r}（{where}）：{errors}")

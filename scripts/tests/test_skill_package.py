@@ -4,7 +4,7 @@ import re
 import unittest
 from zipfile import ZipFile
 
-from package_skill import DEST, ROOT, LIMIT, VIEW, allowed
+from package_skill import DEST, EXTRA, LIMIT, VIEW, allowed, check_names, converted, source_names
 
 
 class SkillPackageTests(unittest.TestCase):
@@ -13,17 +13,28 @@ class SkillPackageTests(unittest.TestCase):
             self.assertIsNone(archive.testzip())
             self.assertLess(DEST.stat().st_size, LIMIT)
             self.assertLess(sum(i.file_size for i in archive.infolist()), LIMIT)
-            names = set(archive.namelist())
-            for path in ["SKILL.md", "scripts/kb.py", "scripts/core/audit.py", "scripts/core/draft_import.py",
-                         "scripts/database_check.py", "scripts/bootstrap.py", "scripts/library_transfer.py",
-                         "scripts/core/repo.py", "data/knowledge/styles/seed.json", "LICENSE", VIEW]:
-                self.assertIn(path, names)
-            for path in names:
-                if not path.startswith("visualization/portable/"):
-                    self.assertTrue(allowed(path), path)
-                    self.assertEqual(archive.read(path), (ROOT / path).read_bytes(), path)
-            for ref in re.findall(r'\]\(([^)]+)\)', archive.read("SKILL.md").decode()):
-                self.assertIn(ref, names)
+            names = archive.namelist()
+            check_names(names)
+            self.assertTrue(all(not item.is_dir() for item in archive.infolist()))
+            self.assertIn("SKILL.md", names)
+            self.assertIn("kb.py", names)
+            self.assertIn("cw_core_paths.py", names)
+            self.assertIn("database_check.py", names)
+            mapping = source_names()
+            self.assertEqual(set(names), set(mapping.values()) | set(EXTRA) | {VIEW})
+            for path, member in mapping.items():
+                self.assertEqual(archive.read(member), converted(path, mapping), member)
+                if member.endswith(".md"):
+                    for link in re.findall(r'\]\(([^)]+)\)', archive.read(member).decode()):
+                        ref = link.split("#", 1)[0]
+                        if ref and ":" not in ref:
+                            self.assertIn(ref, names, member)
+
+    def test_reject_directory_and_case_collisions(self):
+        for invalid in (["scripts/kb.py"], ["scripts\kb.py"], ["a/"], ["kb.py", "KB.py"],
+                        [".DS_Store"], [".."], ["SKILL.md", "SKILL.md"]):
+            with self.assertRaises(ValueError):
+                check_names(invalid)
 
     def test_private_data_and_development_files_excluded(self):
         for path in ("data/index.db", "data/knowledge/cases/one.json", "data/knowledge/styles/me.json",

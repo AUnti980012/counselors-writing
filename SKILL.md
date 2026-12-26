@@ -5,7 +5,7 @@ license: MIT
 metadata:
   audience: 高校辅导员
   display_name: 高校辅导员写作助手
-  version: "4.1.0"
+  version: "4.1.1"
 ---
 
 # 高校辅导员写作助手
