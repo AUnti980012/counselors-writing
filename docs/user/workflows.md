@@ -1,30 +1,12 @@
-# 典型工作流
+# 按需使用的工作流
 
-三条主链，按需取用。每条链都是「素材 → 知识 → 产出」的确定性核心 + LLM 语义编排。
+[日常通知、改稿和问答](../../使用说明.md)直接在对话中完成。[正式出稿](quickstart.md)包含素材导入、写作、审核与导出。以下步骤只在用户需要时执行。
 
-## 1. 从素材到推文（主链，按需取阶段）
+## 1. 找角度
 
-直接写作的最短路径（不需要选题/分析时跳过可选阶段）：
-
-```
-ingest（素材 → document）
-  ↓ extract --extractor case_facts（→ Case）
-  ↓ mapping --case <id> --profile pro-school（→ Mapping）
-  ↓ write --mapping <id>（→ Draft）
-  ↓ punctuation + deai + audit（标点、去 AI 痕迹与八项思政自查）
-  ↓ output render --audit <audit_id>（→ 最终 Markdown，血缘关联 audit）
-  ↓ case add / style add（复盘沉淀：有增量才做，不阻塞交付）
-```
-
-可选阶段（用户任务确实需要时才做，**勿强制**——见 P0 3.3）：
-
-```
-extract --extractor topic_signal → TopicRecord（选题卡）
-analysis --case <id> → AnalysisRecord（学生关心什么 / 核心冲突 / 角度匹配）
-search topic <kw>（只检索已有选题，不生成）
-```
-
-职责边界（重要）：`analysis --case` 产出 `AnalysisRecord`（学生关心什么 / 核心冲突 / 角度匹配）；`extract --extractor topic_signal` 产出 `TopicRecord`（选题卡：五角度 + 标题三式 + 钩子 + 价值落点）；`search topic` 只**检索**已有选题，不生成新选题。
+- `extract <document_id> --extractor topic_signal` 从原始素材生成选题卡。
+- `analysis --case <case_id>` 解释案例中的学生需求、难点和可选角度。
+- `search topic <关键词>` 检索已有选题。
 
 ## 2. 抓热点 → 选题桥接
 

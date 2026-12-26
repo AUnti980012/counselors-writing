@@ -46,7 +46,7 @@ def _render_sections(sections) -> str:
 def render_draft(draft, template: str = None) -> str:
     """draft → 最终 Markdown（纯字符串占位符渲染，零 LLM）。
 
-    内置默认模板 = article 格式（标题 + 副标题 + 四段正文 + 落款）；
+    内置默认模板 = article 格式（标题 + 副标题 + 正文 + 落款）；
     template 给自定义模板（{title}/{subtitle}/{sections}/{closing} 占位符），
     换格式 = 换模板重渲染，不重新研究。
     """

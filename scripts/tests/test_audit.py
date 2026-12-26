@@ -122,6 +122,14 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(punct), 1)
         self.assertEqual(punct[0].verdict, "warn", "标点问题提示修改，非致命 fail")
 
+    def test_restore_earlier_text_rechecks_overwritten_audit(self):
+        llm = self._llm([json.dumps(VALID_AUDIT)])
+        for title in ("第一版", "第二版", "第一版"):
+            self.repo.save_draft(_draft(title=title))
+            ptr = audit(draft_id="drf-x", llm_fn=llm, deps=self.deps)
+            self.assertFalse(ptr["reused"])
+        self.assertEqual(len(llm.calls), 3)
+
     def test_audit_cache_zero_llm(self):
         llm = self._llm([json.dumps(VALID_AUDIT, ensure_ascii=False)])
         ptr1 = audit(draft_id="drf-x", llm_fn=llm, deps=self.deps)

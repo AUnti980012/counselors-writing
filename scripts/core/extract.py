@@ -328,8 +328,9 @@ def build_extraction_prompt_with_scope(extractor: str, chunks: List[Dict[str, st
     used = 0
     included = 0
     for i, ch in enumerate(chunks):
-        text = ch.get("text", "")
-        heading = ch.get("heading", "")
+        # 历史导入和公开抓取的原文也可能含个人信息，先脱敏再计入预算。
+        text = _redact_pii(ch.get("text") or "")
+        heading = _redact_pii(ch.get("heading") or "")
         block = f"\n[块 {i}]{' 标题：' + heading if heading else ''}\n{text}"
         if used + len(block) > budget and included > 0:
             break
@@ -655,7 +656,7 @@ class ResultBindingError(ValueError):
 
 
 def _read_result_file(path: str, *, expected_operation: str = None,
-                      expected_input_digest: str = None) -> str:
+                      expected_input_digest: str = None, require_binding: bool = False) -> str:
     """读取 --result 文件并做绑定校验，返回「应回灌的 JSON 字符串」。
 
     文件可为「原始实体 JSON」（向后兼容）或绑定 wrapper：
@@ -677,7 +678,7 @@ def _read_result_file(path: str, *, expected_operation: str = None,
         raise LLMCallError(f"结果文件无法读取：{exc.strerror or exc}") from None
     if not content.strip():
         raise LLMCallError(f"结果文件为空：{path}")
-    if expected_operation is None and expected_input_digest is None:
+    if not require_binding and expected_operation is None and expected_input_digest is None:
         return content
     try:
         obj = json.loads(content)
@@ -692,11 +693,13 @@ def _read_result_file(path: str, *, expected_operation: str = None,
             raise ResultBindingError(
                 "结果文件 input_digest 与当前请求不匹配（可能误提交了另一个任务的 JSON）")
         return json.dumps(obj["result"], ensure_ascii=False)
+    if require_binding:
+        raise ResultBindingError("审核并导出需要带 operation、input_digest 和 result 的审核结果，请先用 --prompt-only 获取当前摘要")
     return content
 
 
 def llm_fn_from_file(path: str, *, expected_operation: str = None,
-                     expected_input_digest: str = None) -> Callable[[str], str]:
+                     expected_input_digest: str = None, require_binding: bool = False) -> Callable[[str], str]:
     """从文件读取 Agent 已产出的 JSON 结果（--result 回灌，M10 Agent Adapter Contract）。
 
     与 llm_fn_from_cmd 同一契约（Callable[[str], str]）：返回的 callable 忽略
@@ -712,12 +715,12 @@ def llm_fn_from_file(path: str, *, expected_operation: str = None,
 
     def llm_fn(prompt: str) -> str:
         return _read_result_file(path, expected_operation=expected_operation,
-                                 expected_input_digest=expected_input_digest)
+                                 expected_input_digest=expected_input_digest, require_binding=require_binding)
 
     def preflight() -> None:
         # P3-3：绑定预检，核心函数在 Cache Lookup 之前调用；只校验不消费结果
         _read_result_file(path, expected_operation=expected_operation,
-                          expected_input_digest=expected_input_digest)
+                          expected_input_digest=expected_input_digest, require_binding=require_binding)
 
     llm_fn.preflight = preflight  # type: ignore[attr-defined]
     return llm_fn

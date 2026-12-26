@@ -21,7 +21,7 @@
                                    （三模式：--llm-cmd / --prompt-only / --result 回灌）
   context-for-write --mapping <id> 打印写作上下文包（白名单审计输出，Token 检查点 E）
   write --mapping <id>             LLM 写作→DraftRecord（白名单输入，三模式）
-  audit --draft <id>               LLM 七项自查+标点门禁→AuditRecord（单通道，C-07；三模式）
+  audit --draft <id>               LLM 八项自查与确定性检查→AuditRecord（单通道，C-07；三模式）
   punctuation [FILE]              标点门禁（确定性，零 LLM；C-03/C-09）
   deai [FILE] [--fix]             去 AI 味门禁（确定性，零 LLM；Humanizer-zh 机械子集）
   output render --draft <id>       draft→最终 Markdown→FINAL artifact（零 LLM，换格式重渲染）
@@ -53,7 +53,7 @@ except ImportError as exc:  # 依赖缺失（pydantic 未安装）
     print("安装指引：python -m pip install 'pydantic>=2'", file=sys.stderr)
     sys.exit(EXIT_DEPENDENCY)
 
-KB_VERSION = "1.2.0"  # 3.3：出稿审核门禁 + 审核截断 fail-closed + 热点写作门禁 + 提取截断留痕
+KB_VERSION = "1.3.0"  # 学生素材预处理、审核通过后直接导出
 
 ENTITY_NAMES = sorted(ENTITIES)
 
@@ -82,7 +82,8 @@ def _llm_fn(args: argparse.Namespace, operation: str, input_digest: str):
 
     if getattr(args, "result", None):
         return llm_fn_from_file(args.result, expected_operation=operation,
-                                expected_input_digest=input_digest)
+                                expected_input_digest=input_digest,
+                                require_binding=operation == "audit" and args.render)
     if getattr(args, "llm_cmd", None):
         return llm_fn_from_cmd(args.llm_cmd)
     return None
@@ -455,6 +456,10 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     if not text.strip():
         print("错误：没有输入内容（stdin 为空且未提供 --file）", file=sys.stderr)
         return EXIT_USAGE
+    if args.student:
+        # 在生成摘要、指纹、分块及原文文件之前处理，避免原文留在索引中。
+        from core.extract import _redact_pii
+        text, args.title = _redact_pii(text), _redact_pii(args.title)
     deps = default_deps()
     try:
         ptr = ingest_text(text, url=args.url, title=args.title, deps=deps)
@@ -784,7 +789,7 @@ def _analysis_or_mapping(args: argparse.Namespace, kind: str) -> int:
                 from core.mapping import _profile_projection, build_mapping_prompt
                 profile = repo.get_profile(args.profile)
                 if profile is None:
-                    print(f"错误：profile 不存在：{args.profile}", file=sys.stderr)
+                    print(f"错误：profile 不存在：{args.profile}。先用 kb.py profile set student_profile 填写真实读者情况", file=sys.stderr)
                     return EXIT_ERROR
                 prompt = build_mapping_prompt(
                     [_case_projection(c) for c in cases], _profile_projection(profile),
@@ -882,79 +887,17 @@ def cmd_profile(args: argparse.Namespace) -> int:
 # ---- M6：写作 / 审核 / 标点 / 输出 ----
 
 def _write_context_prompt(args, repo):
-    """构造写作上下文 prompt（白名单投影 + 预算截断）。返回 (dict|None, err|None)。
+    """预览使用正式写作的同一份输入，热点也必须通过筛查。"""
+    from core.writer import prepare_writing, writing_prompt
 
-    复用 core/writer.py 的白名单投影与 prompt 构造，保证 cmd_context_for_write
-    与 cmd_write --prompt-only 用同一份逻辑（审计输出 = 实际注入内容）。
-    """
-    from core.mapping import _profile_projection
-    from core.writer import (WRITE_MODES, _MAX_SOURCES, _MAX_SOURCE_SNIPPETS,
-                             _analysis_projection, _generic_topic_projection,
-                             _mapping_projection, _source_projection, _style_projection,
-                             _topic_projection, _write_case_projection,
-                             build_generic_write_prompt, build_write_prompt)
-
-    if args.mode not in WRITE_MODES:
-        return None, f"未知写作模式 {args.mode!r}（可用：{WRITE_MODES}）"
-    if not args.mapping and not args.topic:
-        return None, "write 需要 --mapping（案例写作）或 --topic（通用写作）"
-
-    if not args.mapping:
-        # 通用写作路径（无 mapping）：topic + 来源片段 + 可选 style/profile
-        topic = repo.get_topic(args.topic)
-        if topic is None:
-            return None, f"topic 不存在：{args.topic}（先 kb.py extract --extractor topic_signal 产出选题）"
-        source_ids = [s.strip() for s in (args.sources or "").split(",") if s.strip()]
-        if not source_ids:
-            source_ids = list(topic.source_basis.source_ids)
-        sources = []
-        for sid in source_ids[:_MAX_SOURCES]:
-            src = repo.get_source(sid)
-            if src is None:
-                return None, f"source 不存在：{sid}"
-            sources.append(_source_projection(
-                src, repo.source_chunks(sid, limit=_MAX_SOURCE_SNIPPETS)))
-        style = repo.get_style(args.style) if args.style else None
-        if args.style and style is None:
-            return None, f"style 不存在：{args.style}"
-        profile = repo.get_profile(args.profile) if args.profile else None
-        prompt = build_generic_write_prompt(
-            topic=_generic_topic_projection(topic), sources=sources,
-            style=_style_projection(style) if style else None,
-            profile=_profile_projection(profile) if profile else None,
-            mode=args.mode, model_mode=args.model_mode)
-        whitelist = {"topic_id": args.topic, "source_ids": source_ids,
-                     "style_id": args.style, "profile_id": args.profile, "case_ids": []}
-        return {"prompt": prompt, "whitelist": whitelist}, None
-
-    mapping = repo.get_mapping(args.mapping)
-    if mapping is None:
-        return None, f"mapping 不存在：{args.mapping}（先 kb.py mapping 产出映射）"
-    profile = repo.get_profile(mapping.profile_id)
-    if profile is None:
-        return None, f"profile 不存在：{mapping.profile_id}"
-    cases = []
-    for cid in mapping.case_ids:
-        c = repo.get_case(cid)
-        if c is None:
-            return None, f"case 不存在：{cid}"
-        cases.append(c)
-    style = repo.get_style(args.style) if args.style else None
-    if args.style and style is None:
-        return None, f"style 不存在：{args.style}"
-    topic = repo.get_topic(args.topic) if args.topic else None
-    analysis = repo.get_analysis(args.analysis) if args.analysis else None
-    prompt = build_write_prompt(
-        mapping=_mapping_projection(mapping), profile=_profile_projection(profile),
-        cases=[_write_case_projection(c) for c in cases],
-        style=_style_projection(style) if style else None,
-        topic=_topic_projection(topic) if topic else None,
-        analysis=_analysis_projection(analysis) if analysis else None,
-        mode=args.mode, model_mode=args.model_mode)
-    whitelist = {"mapping_id": args.mapping, "topic_id": args.topic,
-                 "analysis_id": args.analysis, "style_id": args.style,
-                 "case_ids": mapping.case_ids, "profile_id": mapping.profile_id}
-    return {"prompt": prompt, "whitelist": whitelist}, None
+    sources = [s.strip() for s in (getattr(args, "sources", "") or "").split(",") if s.strip()]
+    context, lineage = prepare_writing(
+        repo, mapping_id=args.mapping, topic_id=args.topic, analysis_id=args.analysis,
+        style_id=args.style, profile_id=getattr(args, "profile", None), source_ids=sources)
+    fields = (("mapping_id", "topic_id", "analysis_id", "style_id", "case_ids", "profile_id")
+              if args.mapping else ("topic_id", "source_ids", "style_id", "profile_id", "case_ids"))
+    return {"prompt": writing_prompt(context, args.mode, args.model_mode),
+            "whitelist": {key: lineage.get(key) for key in fields}}
 
 
 def cmd_context_for_write(args):
@@ -963,10 +906,7 @@ def cmd_context_for_write(args):
 
     conn, repo = _open_repo()
     try:
-        result, err = _write_context_prompt(args, repo)
-        if err:
-            print(f"错误：{err}", file=sys.stderr)
-            return EXIT_ERROR
+        result = _write_context_prompt(args, repo)
         prompt = result["prompt"]
         _print_json({"mapping_id": args.mapping, "mode": args.mode,
                      "model_mode": args.model_mode,
@@ -975,6 +915,10 @@ def cmd_context_for_write(args):
                      "prompt_chars": len(prompt),
                      "budget_tokens": 6000, "prompt": prompt})
         return EXIT_OK
+    except ValueError as exc:
+        from core.hotreview import HotReviewGateError
+        print(f"错误：{exc}", file=sys.stderr)
+        return EXIT_INVALID if isinstance(exc, HotReviewGateError) else EXIT_ERROR
     finally:
         conn.close()
 
@@ -992,10 +936,7 @@ def cmd_write(args):
     if args.prompt_only:
         conn, repo = _open_repo()
         try:
-            result, err = _write_context_prompt(args, repo)
-            if err:
-                print(f"错误：{err}", file=sys.stderr)
-                return EXIT_ERROR
+            result = _write_context_prompt(args, repo)
             _print_json({"operation": "write", "schema_version": SCHEMA_VERSION,
                          "request": {"mapping_id": args.mapping, "mode": args.mode,
                                      "topic_id": args.topic, "analysis_id": args.analysis,
@@ -1005,6 +946,9 @@ def cmd_write(args):
                          "expected_output": "draft",
                          "prompt": result["prompt"]})
             return EXIT_OK
+        except ValueError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return EXIT_INVALID if isinstance(exc, HotReviewGateError) else EXIT_ERROR
         finally:
             conn.close()
 
@@ -1046,45 +990,50 @@ def cmd_write(args):
 
 
 def cmd_audit(args):
-    """LLM 七项自查 + 标点门禁 → AuditRecord（单通道，C-07；三模式）。"""
+    """审核当前稿件，可选在审核通过后直接导出。"""
     from core.audit import (AuditInputError, audit, build_audit_grounding,
-                            build_audit_prompt_with_budget, draft_fulltext)
+                            build_audit_prompt_with_budget, draft_content_hash, draft_fulltext)
     from core.extract import LLMCallError, ResultBindingError, default_extraction_deps
+    from core.output import AuditGateError, OutputInputError, finalize
 
-    input_digest = _request_digest("audit", args.draft, args.model_mode)
-
-    if args.prompt_only:
-        conn, repo = _open_repo()
-        try:
-            draft = repo.get_draft(args.draft)
-            if draft is None:
-                print(f"错误：draft 不存在：{args.draft}", file=sys.stderr)
-                return EXIT_ERROR
-            prompt, truncated, audited_chars = build_audit_prompt_with_budget(
-                draft_fulltext(draft), draft.title, args.model_mode,
-                mode=getattr(draft, "mode", "article") or "article",
-                grounding=build_audit_grounding(repo, draft))
-            _print_json({"operation": "audit", "schema_version": SCHEMA_VERSION,
-                         "request": {"draft_id": args.draft,
-                                     "model_mode": args.model_mode},
-                         "input_digest": input_digest,
-                         "expected_output": "audit",
-                         "truncated": truncated,
-                         "audited_chars": audited_chars,
-                         "prompt": prompt})
-            return EXIT_OK
-        finally:
-            conn.close()
-
-    llm_fn = _llm_fn(args, "audit", input_digest)
-    if llm_fn is None:
+    if not (args.prompt_only or args.result or args.llm_cmd):
         print(_MODE_ERR, file=sys.stderr)
         return EXIT_DEPENDENCY
-
     deps = default_extraction_deps()
     try:
-        ptr = audit(draft_id=args.draft, llm_fn=llm_fn,
-                    deps=deps, model_mode=args.model_mode, use_cache=not args.no_cache)
+        digest = draft = None
+        if args.prompt_only or args.result:
+            draft = deps.repo.get_draft(args.draft)
+            if draft is None:
+                raise AuditInputError(f"draft 不存在：{args.draft}")
+            digest = _request_digest("audit", args.draft, args.model_mode,
+                                     draft.mode, draft_content_hash(draft))
+        if args.prompt_only:
+            prompt, truncated, audited_chars = build_audit_prompt_with_budget(
+                draft_fulltext(draft), draft.title, args.model_mode,
+                mode=draft.mode, grounding=build_audit_grounding(deps.repo, draft))
+            _print_json({"operation": "audit", "schema_version": SCHEMA_VERSION,
+                         "request": {"draft_id": args.draft, "model_mode": args.model_mode},
+                         "input_digest": digest, "expected_output": "audit",
+                         "truncated": truncated, "audited_chars": audited_chars,
+                         "prompt": prompt})
+            return EXIT_OK
+
+        ptr = audit(draft_id=args.draft, llm_fn=_llm_fn(args, "audit", digest),
+                    deps=deps, model_mode=args.model_mode, draft_snapshot=draft,
+                    use_cache=not (args.no_cache or args.result))
+        if args.render and ptr.get("passed") and ptr["status"] == "success":
+            # 复用正式导出路径，再核对当前稿件和审核记录。缓存中只存审核指针。
+            ptr["output"] = finalize(draft_id=args.draft, audit_id=ptr["audit_id"], deps=deps)
+            if ptr["output"]["status"] != "success":
+                _print_json(ptr)
+                return EXIT_ERROR
+    except AuditGateError as exc:
+        print(f"审核后导出被拒绝：{exc}", file=sys.stderr)
+        return EXIT_INVALID
+    except OutputInputError as exc:
+        print(f"审核后导出失败：{exc}", file=sys.stderr)
+        return EXIT_ERROR
     except ResultBindingError as exc:
         print(f"错误：结果绑定不一致：{exc}", file=sys.stderr)
         return EXIT_INVALID  # 误回灌保护：结果与当前请求不匹配 exit 2
@@ -1469,7 +1418,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ingest = sub.add_parser("ingest", help="用户提供内容（粘贴/文件）→ 清洗分块管道")
     p_ingest.add_argument("--file", help="文本文件路径（默认读 stdin）")
-    p_ingest.add_argument("--url", help="可选的来源 URL（溯源用；缺省用 user.provided 哨兵）")
+    origin = p_ingest.add_mutually_exclusive_group()
+    origin.add_argument("--student", action="store_true", help="学生材料落盘前遮盖常见标识，姓名和事件须事先人工脱敏")
+    origin.add_argument("--url", help="可选的来源 URL（溯源用；缺省用 user.provided 哨兵）")
     p_ingest.add_argument("--title", default="", help="可选标题（缺省自动提取）")
     p_ingest.set_defaults(func=cmd_ingest)
 
@@ -1578,12 +1529,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_write.add_argument("--no-cache", action="store_true", help="跳过 writing_cache 短路")
     p_write.set_defaults(func=cmd_write)
 
-    p_audit = sub.add_parser("audit", help="LLM 七项自查 + 标点门禁 → AuditRecord（单通道）")
+    p_audit = sub.add_parser("audit", help="LLM 八项自查 + 标点与去 AI 痕迹检查 → AuditRecord（单通道）")
     p_audit.add_argument("--draft", required=True, help="草稿 id（kb.py write 产出）")
     _add_llm_modes(p_audit)
     p_audit.add_argument("--model-mode", default="economy",
                          choices=["economy", "standard", "deep"])
     p_audit.add_argument("--no-cache", action="store_true", help="跳过 audit_cache 短路")
+    p_audit.add_argument("--render", action="store_true", help="审核通过即导出 Markdown，--result 需带当前稿件摘要")
     p_audit.set_defaults(func=cmd_audit)
 
     p_punct = sub.add_parser("punctuation", help="标点门禁（确定性，零 LLM）")

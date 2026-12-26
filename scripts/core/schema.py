@@ -863,7 +863,7 @@ class DraftRecord(StampedRecord):
     title: str = Field(min_length=1, max_length=200)
     subtitle: str = Field(default="", max_length=200)
     sections: List[DraftSection] = Field(min_length=1, max_length=20,
-                                         description="四段式：钩子/事件叙述/冲突展开/价值升华")
+                                         description="按内容自然分段，小标题可留空")
     closing: str = Field(default="", max_length=500, description="落款（文风/热点/阅读时长）")
     word_count: int = Field(default=0, ge=0)
     style_id: Optional[IdStr] = None

@@ -225,7 +225,7 @@
       "type": "string"
     },
     "sections": {
-      "description": "四段式：钩子/事件叙述/冲突展开/价值升华",
+      "description": "按内容自然分段，小标题可留空",
       "items": {
         "$ref": "#/$defs/DraftSection"
       },

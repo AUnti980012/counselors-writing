@@ -291,6 +291,14 @@ class ExtractTests(unittest.TestCase):
 
     # ---- prompt 构造 / Token 检查点 B ----
 
+    def test_mask_material_before_prompt(self):
+        chunks = [{"heading": "学号2026123401", "text": "请联系demo@example.invalid"}]
+        for kind in ("case_facts", "topic_signal", "style_pattern"):
+            prompt, _ = build_extraction_prompt(kind, chunks)
+            self.assertNotIn("2026123401", prompt)
+            self.assertNotIn("demo@example.invalid", prompt)
+            self.assertIn("[邮箱]", prompt)
+
     def test_prompt_token_budget(self):
         chunks = [{"heading": "", "text": ch.text}
                   for ch in self._all_chunks()]

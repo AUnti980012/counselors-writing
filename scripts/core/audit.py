@@ -1,23 +1,5 @@
-"""M6 审核（pack MODULE 19 / migration-plan 步骤 15）。
-
-单通道思政质检（用户决策 C-07：第二意见删除）：七项结构化自查 + 标点/去AI 门禁，
-无全文外传、无 qwen-verify 依赖。
-
-职责边界：
-- Python（确定性）：标点 + 去 AI 门禁（复用 core/punctuation.py + core/deai.py，
-  零 LLM）、分组聚合、
-  verdict 硬规则（political/factual/privacy 任一 fail → passed false）、
-  audit_id 注入、AuditRecord 保存、audit artifact、缓存短路；
-- LLM（语义）：七项自查（political/factual/value/labeling/ai_trace/privacy/
-  copyright）+ format 检查，逐条产出 issue（check/verdict/note/location）。
-
-分组映射（schema docstring）：fact_check=[political, factual]；
-style_check=[value, labeling, ai_trace, deai]；format_check=[punctuation, format]；
-risk_check=[privacy, copyright]。标点/去AI findings 由 Python 确定性注入（verdict=warn，
-提示修改；非政治/隐私/事实级致命问题）。
-
-Token 检查点 F：全文审核 = 1 次 LLM 七项自查（draft 有界）+ 标点/去AI 门禁（零 LLM）；
-删除第二意见后思政环节较 V1 双传降 ≥50%。
+"""对当前草稿做八项语义审核。标点和去 AI 痕迹由程序检查，警告单独记录。
+审核记录绑定正文摘要，审核不完整、正文截断或任一分组失败均不得放行。
 """
 from __future__ import annotations
 
@@ -36,7 +18,7 @@ from core.deai import check_text as check_deai_text
 from core.schema import SCHEMA_VERSION, audit_completeness_violations
 from core.validate import MAX_SELF_CORRECT
 
-# Token 检查点 F：审核 prompt 预算（draft 全文 + 七项清单 + schema 摘要）
+# Token 检查点 F：审核 prompt 预算（draft 全文 + 八项清单 + schema 摘要）
 MAX_PROMPT_CHARS = 16000  # 总上限（正文 + grounding + 固定开销），量级约 10000 token
 
 # P0-2 修复：正文与来源内容分预算，正文优先、来源先缩。
@@ -44,7 +26,7 @@ MAX_PROMPT_CHARS = 16000  # 总上限（正文 + grounding + 固定开销），�
 AUDIT_BODY_CHARS = 10000          # 正文（title+sections+closing）单次上下文预算
 AUDIT_GROUNDING_CHARS = 1200      # 事实核验上下文（来源片段 + 证据摘录）预算
 
-# 七项自查 + format（LLM 填）；punctuation 由 Python 确定性填
+# 八项自查由模型填写，punctuation / deai 由 Python 确定性填
 _LLM_AUDIT_CHECKS = ["political", "factual", "value", "labeling", "ai_trace",
                      "privacy", "copyright", "format"]
 
@@ -202,7 +184,7 @@ def build_audit_grounding(repo, draft) -> Dict[str, Any]:
             snippet = _redact_pii(str(chunks[0].get("text", "") or ""))[:_MAX_GROUNDING_SNIPPET_CHARS]
         sources.append({
             "source_id": sid,
-            "title": (getattr(src, "title", "") or "")[:80],
+            "title": _redact_pii(getattr(src, "title", "") or "")[:80],
             "domain": domain[:80],
             "status": status,
             "hotlist": is_hotlist,
@@ -216,7 +198,7 @@ def build_audit_grounding(repo, draft) -> Dict[str, Any]:
             continue
         excerpt = (getattr(ev, "excerpt", "") or "").strip()
         if excerpt:
-            evidence.append({"evidence_id": eid, "excerpt": excerpt[:200]})
+            evidence.append({"evidence_id": eid, "excerpt": _redact_pii(excerpt)[:200]})
 
     factual_risk = any(m in topic_risks for m in _FACTUAL_RISK_MARKERS)
     # P1-5：选题提取阶段素材被截断 → 完整性存疑，视同事实风险（不得当完整素材核验）。
@@ -332,7 +314,7 @@ def build_audit_prompt_with_budget(fulltext: str, draft_title: str,
         fixed_lines.append("（economy 模式：直接、简洁地审核，逐项给结论。）")
     fixed_lines.append("\n## 输出 JSON 字段清单（只输出这些字段，不要输出 id/时间戳/分组/结论等托管字段）")
     fixed_lines.append(schema_summary("audit"))
-    fixed_lines.append("\n## 七项检查清单（+ 格式）")
+    fixed_lines.append("\n## 八项检查清单")
     fixed_lines.append("- political 政治方向：有无违背社会主义核心价值观/党的教育方针；")
     fixed_lines.append("  领袖论述/政策/会议表述是否准确、有无断章取义；涉民族/宗教/历史/港澳台是否规范。")
     fixed_lines.append("- factual 事实依据：数据/案例/出处是否可核实；有无「绝大多数」等未证实比例断言；")
@@ -443,15 +425,15 @@ def _inject_audit(data: Dict[str, Any], audit_id: str, draft_id: str,
 
 def audit(*, draft_id: str, llm_fn: Callable[[str], str],
           deps: ExtractionDeps = None, model_mode: str = "economy",
-          use_cache: bool = True) -> Dict[str, Any]:
-    """对 draft 做单通道审核（七项自查 + 标点门禁），产出 AuditRecord。
+          use_cache: bool = True, draft_snapshot=None) -> Dict[str, Any]:
+    """对 draft 做单通道审核（八项自查 + 标点与去 AI 痕迹检查），产出 AuditRecord。
 
     成功返回小型指针；失败返回 status=validation_failed 指针。draft 不存在抛
     AuditInputError。llm_fn 抛异常直接传播（LLM 不可用 = dependency_failed）。
     """
     deps = deps or default_extraction_deps()
-    draft = deps.repo.get_draft(draft_id)
-    if draft is None:
+    draft = draft_snapshot if draft_snapshot is not None else deps.repo.get_draft(draft_id)
+    if draft is None or draft.draft_id != draft_id:
         raise AuditInputError(f"draft 不存在：{draft_id}（先 kb.py write 产出草稿）")
     fulltext = draft_fulltext(draft)
     content_digest = draft_content_hash(draft)
@@ -466,7 +448,10 @@ def audit(*, draft_id: str, llm_fn: Callable[[str], str],
         cached, _ = deps.cache.get("tasks", cache_key)
         if cached is not None:
             ptr = _decode_cached(cached)
-            if ptr is not None and deps.repo.has_record("audit", ptr.get("audit_id", "")):
+            # 同一草稿反复修订时，旧缓存可能指向另一版的审核记录。
+            saved = deps.repo.get_audit(ptr["audit_id"]) if ptr and ptr.get("audit_id") == audit_id else None
+            if (saved and saved.draft_id == draft_id and saved.draft_content_hash == content_digest
+                    and saved.passed == ptr.get("passed")):
                 ptr["reused"] = True
                 return ptr
 
@@ -520,11 +505,12 @@ def _succeed(deps: ExtractionDeps, audit_id: str, draft_id: str,
     record = AuditRecord.model_validate(data)
     deps.repo.save_audit(record)
 
-    # P1-7：草稿状态机接通——审核通过即把 draft 推进到 reviewed（写回 canonical）。
-    if record.passed:
-        draft = deps.repo.get_draft(draft_id)
-        if draft is not None and draft.status != "reviewed":
-            deps.repo.save_draft(draft.model_copy(update={"status": "reviewed"}))
+    # 审核过程中如有改稿，不能把当前结论写进新版的状态。
+    draft = deps.repo.get_draft(draft_id)
+    if draft and draft_content_hash(draft) == record.draft_content_hash:
+        status = "reviewed" if record.passed else "draft"
+        if draft.status != status and not (record.passed and draft.status == "final"):
+            deps.repo.save_draft(draft.model_copy(update={"status": status}))
 
     rec, _ = deps.store.create(
         "audit",

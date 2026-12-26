@@ -40,7 +40,7 @@ _COMMON = {
         "inputs": ["主题（自然语言）", "URL", "热点序号 / hot-id", "已有 artifact id"],
         "routing": [
             "热点引用解析：python scripts/cw.py hot resolve <序号|hot-id>（过期/歧义/不存在明确报错；返回含审核状态）",
-            "URL → python scripts/kb.py fetch <url>；文本/文件 → kb.py ingest --file/-；已有 → kb.py artifact get",
+            "URL → python scripts/kb.py fetch <url>；已脱敏学生材料 → kb.py ingest --student，公开文本 → kb.py ingest；已有 → kb.py artifact get",
             "结构化提取：kb.py extract <doc> --extractor topic_signal|case_facts（三模式 LLM）",
             "热点审核绑定：python scripts/kb.py hot link --topic <topic_id> --hot <序号|hot-id>（把 review_status 写入 TopicRecord；写作门禁据此放行/拒绝，不把标题/热度/二手转述当已核实事实）",
             "证据整理：区分 来源存在 / 可访问 / 摘录可定位 / 证据支持断言；标记二手/冲突/不足/无法访问",
@@ -52,17 +52,17 @@ _COMMON = {
     },
     "cw-write": {
         "name": "/cw-write",
-        "purpose": "一站式文章创作：按输入自动决定热点→研究→选题→写作→审核的最小流水线",
-        "inputs": ["自然语言话题", "热点序号 / hot-id", "链接", "素材文件", "已有任务标识"],
+        "purpose": "按读者写群通知、办事问答、文章初稿或正式成稿",
+        "inputs": ["素材、读者和交付要求", "已有草稿"],
         "routing": [
-            "路由判断（Case-based vs Generic）：docs/integration/agent-integration.md",
-            "案例：kb.py extract case_facts → kb.py mapping --case → kb.py write --mapping",
-            "通用：kb.py extract topic_signal → （热点来源须 kb.py hot link 绑定）→ kb.py write --topic [--mode …]",
-            "收口：kb.py punctuation + kb.py deai + kb.py audit --draft + kb.py output render --draft --audit",
+            "日常任务按 SKILL.md 直接给文字，不自动入库",
+            "正式案例：kb.py ingest --student → extract case_facts → mapping → write --mapping",
+            "正式通用稿：extract topic_signal → 热点须先 hot link → write --topic",
+            "审核并导出：kb.py audit --draft <id> --render（模型命令或绑定结果）",
         ],
-        "outputs": ["DraftRecord → AuditRecord → FINAL artifact（真实文件路径 + 统计 + 血缘）"],
+        "outputs": ["可复制文本和待核实项，或审核通过的 Markdown 路径与审核记录"],
         "status": "implemented",
-        "notes": "写作是一次 LLM 调用产出整稿，非「边写边审」；未明确要求时不做全流水线；未核实事实不得升级为确定陈述；可修复质量问题有限次修正，不无限循环；热点来源选题未通过审核（needs_review/rejected/缺失）会被 kb.py write 拒绝，不得把未筛查热点扩写成确定新闻",
+        "notes": "姓名及可定位细节须预先匿名化。热点须核对来源。改稿后重审，不自动强制导出。",
     },
     "cw-audit": {
         "name": "/cw-audit",
@@ -100,7 +100,7 @@ _COMMON = {
         "routing": [
             "机械项：kb.py deai --fix + kb.py punctuation --fix（确定性，零 LLM）",
             "语义项：LLM 读 draft 全文做有界修订（保留事实依据，不无条件重写全文）",
-            "事实/结构变化 → 重新 kb.py audit --draft（按影响范围）；变更的事实须重新核验证据，不得复用旧审核结论",
+            "正式稿任何改动 → 重新 kb.py audit --draft；变更的事实须重新核验证据，不得复用旧审核结论",
         ],
         "outputs": ["修订后正文 + 修改摘要/差异"],
         "status": "partial",

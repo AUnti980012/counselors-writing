@@ -140,6 +140,7 @@ class GenericWriteTests(unittest.TestCase):
             sources=[_source_projection(source, chunks)], mode="guide")
         self.assertIn("大学新生应先建立稳定的学习节奏", prompt, "来源片段必须注入 prompt")
         self.assertIn("src-x", prompt, "来源 id 必须出现在来源块")
+        self.assertNotIn("四段式", prompt)
 
     def test_generic_prompt_bounded(self):
         from core.writer import (MAX_PROMPT_CHARS, build_generic_write_prompt,

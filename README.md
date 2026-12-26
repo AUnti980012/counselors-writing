@@ -1,117 +1,54 @@
-# Counselors-Writing（辅导员爆款文章）
+# Counselors Writing · 把通知写清楚
 
-> **v3.4.0** — Skill `3.4.0` / KB `1.2.0` / Schema `1.2.0` / DB `3`。内置 RhineLabUI 本地档案可视化，新增图解使用说明。
+把长通知改成一条能发进群的消息。谁要办、办什么、什么时候截止、哪些人不用办，一眼能看完。
 
-把高校辅导员的日常工作素材——一次谈心谈话、一场班会、一个学生事件——写成有传播力的公众号推文，并沉淀成越用越懂学校、越用越懂学生的案例库。
+给高校辅导员、班委和社团负责人用。也可以对比两版通知、整理办事问答，或把一场班会写成公众号文章。
 
-> 第一次写推文可以从[图解使用说明](使用说明.md)开始，里面有可直接复制到聊天里的写作示例。
+[直接试用](#直接试用) · [更多写法](使用说明.md) · [安装与正式出稿](docs/user/quickstart.md) · [维护说明](AGENTS.md)
 
-## 它是什么
+## 一份通知，两种读者
 
-Counselors-Writing 是一个 **Agent Knowledge Pipeline**：媒体研究 → 抓取 → 清洗 → 结构化提取 → 案例检索 → 分析 → 画像映射 → 写作 → 审核 → 输出 → 复盘沉淀。核心是**确定性引擎**（`scripts/kb.py`，Python + SQLite + 文件），LLM 只做语义步骤编排、不持有状态、不塞整库。
+下面是虚构的报名通知。
 
-## 谁适合用 / 能解决什么
+> 现启动志愿服务培训报名工作。各班请组织有意参加的大一同学，于周四 18:00 前填写班群置顶表单。已在迎新期间登记过的同学无需重复填写。班长请于周五 12:00 前将各班人数报给年级负责人。培训地点另行通知。
 
-- **高校辅导员、班主任、思政工作者**：把「不知道写什么」「写出来没流量」「怕踩红线」变成一套可复用的选题→写作→质检流程。
-- **能解决**：素材转选题、抓热点、报媒文风仿写、成文与思政八项自查（+ 标点/去AI 门禁）、传播复盘沉淀，越用越懂这所学校、这群学生。
+**发给同学**
 
-## 5 分钟第一次使用
+> 想参加志愿服务培训的大一同学，请在**周四 18:00 前**填写班群置顶表单。迎新时已登记的同学不用再填。培训地点另行通知。
 
-```bash
-# 1) 依赖探测（唯一第三方依赖 pydantic>=2）
-python scripts/bootstrap.py
-# 2) 初始化索引（幂等）
-python scripts/kb.py db init
-# 3) 放入案例素材 → document_id
-python scripts/kb.py ingest --file 素材.txt
-# 4) 选题（从素材提取选题信号；或检索已有选题）
-python scripts/kb.py extract <document_id> --extractor topic_signal --llm-cmd "<LLM_COMMAND>"
-python scripts/kb.py search topic <关键词>
-# 5) 写作（案例 → 映射 → 草稿）
-python scripts/kb.py extract <document_id> --extractor case_facts --llm-cmd "<LLM_COMMAND>"
-python scripts/kb.py mapping --case <case_id> --profile pro-school --llm-cmd "<LLM_COMMAND>"
-python scripts/kb.py write --mapping <mapping_id> --llm-cmd "<LLM_COMMAND>"
-# 6) 审核（标点/去AI 门禁 + 八项思政自查）
-python scripts/kb.py punctuation --lang zh 正文.md
-python scripts/kb.py audit --draft <draft_id> --llm-cmd "<LLM_COMMAND>"
-# 7) 输出（必须带 --audit：审核不存在/未通过/内容不一致会拒绝；确需跳过用 --force）
-python scripts/kb.py output render --draft <draft_id> --audit <audit_id>
+**单独发给班长**
+
+> 请在**周五 12:00 前**把本班报名人数报给年级负责人。
+
+**留给自己核对**
+
+统计人数时，要不要算上迎新时已登记的同学？原文没说。先问清楚，别把猜测写进群消息。
+
+## 直接试用
+
+复制下面这段给你常用的 AI 助手，再贴一份已脱敏的通知。试写无需安装。
+
+```text
+把这份通知改成能直接转发的群消息。不同人有不同任务时，分开写。
+每条先说谁要做什么，再写截止时间和办理入口。保留例外条件。
+只用原文信息。缺失或冲突的地方另列给我核对，不放进群消息。
+如果我只指定一个群，就只给那个群写。
 ```
 
-> 没有外部 LLM 命令时，用 `--prompt-only` 拿 prompt → 你的 Agent 生成 JSON → `--result <file>` 回灌，三步等价。详见下文「在不同 Agent 里使用」。
+经常处理这类材料？在 GitHub 当前分支选择 **Code → Download ZIP**。解压后用能读取文件的 Agent 打开目录，告诉它「读 SKILL.md，按里面的规则处理这份通知」。在支持 Agent Skills 的工具里，也可以把整个目录安装为 `counselors-writing`。
 
-### 通用内容写作（政策 / 热点 / 指南，无学生案例）
+## 还有几件常做的事
 
-```bash
-# 1) 素材（抓取或粘贴）
-python scripts/kb.py ingest --file 政策资料.txt
-# 2) 内容简报（复用 TopicRecord 作为 Content Brief）
-python scripts/kb.py extract <document_id> --extractor topic_signal --llm-cmd "<LLM_COMMAND>"
-# 3) 通用写作（不需要 mapping、不需要伪造 case）
-python scripts/kb.py write --topic <topic_id> --mode guide --llm-cmd "<LLM_COMMAND>"
-# 4) 过门 + 输出（与案例写作一致，必须带 --audit）
-python scripts/kb.py audit --draft <draft_id> --llm-cmd "<LLM_COMMAND>"
-python scripts/kb.py output render --draft <draft_id> --audit <audit_id>
-```
+| 手头的材料 | 可以直接这样问 |
+| --- | --- |
+| 一份通知，后来又补发一份 | 对比两版。只列变了什么、影响谁、已经交过的人要不要重交。 |
+| 同一个问题在群里问了五遍 | 按原文写一份置顶问答，每个答案附上依据。原文没说的单列。 |
+| 一页班会笔记 | 整理成给缺席同学看的待办，每件事写明负责人和期限。 |
+| 一篇准备发布的推文 | 先找可能认出学生的细节和没有出处的数字，给我能替换的句子。 |
 
-> 政策数字、调查数据、时间节点、机构名称必须来自来源素材；来源没有的写清楚是「推断/建议」。严禁把通用内容捏造成学生案例。
+日常请求直接在对话中完成。要保留来源、审核记录和 Markdown 文件时，请明确说「正式出稿」。[查看正式流程](docs/user/quickstart.md) · [审核清单](references/ideological-review.md) · [本地档案](visualization/rhinelab/README.md)
 
-完整逐步说明见 `docs/user/quickstart.md`；典型工作流见 `docs/user/workflows.md`。
+> [!IMPORTANT]
+> 贴材料前先去掉姓名、学号、联系方式和能定位个人的细节。私人谈话原文和学生名单请勿上传。正式流程会在本机保存材料，使用外部模型前也要核对发送内容。
 
-## 典型工作流
-
-| 你要做的 | 入口 |
-|---|---|
-| 从素材到推文（主链） | `docs/user/workflows.md` |
-| 抓热点 → 选题桥接 | `kb.py hotlist weibo\|tophub --top 20`（含内容风险筛查）+ `kb.py hot link` + `references/hot-trend.md` |
-| 报媒文风仿写 | `references/style-library.md` |
-| 思政质检 | `references/ideological-review.md` + `kb.py audit` |
-| 传播复盘沉淀 | `references/dissemination-review.md` |
-| 查看知识库可视化 | [RhineLabUI 本地档案阵列](visualization/rhinelab/README.md)（`python scripts/database_check.py`） |
-
-## 没有某个兄弟 skill 时怎么办
-
-可选兄弟 skill：`read` / `fetch-skill-main`（抓正文）、`write`（去 AI 味）、`web-access-main`（抖音 CDP）。全部用 `scripts/core/compat.py` 的 `resolve_sibling_skill()` 定位，**缺失时优雅降级**：提示你提供内容或规则，不编造、不静默失败。核心链路不依赖任何一个兄弟 skill。
-
-## 在不同 Agent 里使用（平台无关）
-
-Core 不声明任何 LLM API 依赖。任何能「执行 CLI + 读写 JSON 文件 + 调用自身模型」的 Agent 都可接入，三种互斥模式：
-
-```bash
-python scripts/kb.py <command> ... --llm-cmd "<LLM_COMMAND>"   # 全自动
-python scripts/kb.py <command> ... --prompt-only               # 拿 prompt，Agent 自己跑模型
-python scripts/kb.py <command> ... --result <file>             # 回灌 Agent 产出的 JSON
-```
-
-统一契约见 `docs/integration/agent-integration.md`。
-
-## 高级 CLI 索引（简表）
-
-| 类别 | 命令 |
-|---|---|
-| 抓取/导入 | `fetch <url>`、`ingest`、`hotlist weibo\|tophub` |
-| 检索 | `search case\|style\|topic <kw> [--get ID]` |
-| 语义 | `extract`、`analysis`、`mapping`、`write`、`audit` |
-| 确定性 | `punctuation`、`output render`、`context-for-write` |
-| 运维 | `db init/rebuild/import-legacy`、`task`、`backup`、`gc`、`cache`、`schemas export` |
-| 校验 | `validate <entity>`、`schemas export --check`、`test` |
-
-完整参数以 `python scripts/kb.py --help` 为准。
-
-## 依赖
-
-- Python 3.10+，pydantic≥2（唯一第三方依赖；可选 readability-lxml + html2text）
-- 抖音/动态页需 Node.js 22+ 与 web-access 的 CDP 代理（可选实验项）
-
-## 高级工程文档
-
-- 系统设计：`docs/architecture/`（架构 / 数据契约 / 存储 / 生命周期）
-- Agent 接入：`docs/integration/agent-integration.md`
-- 历史施工记录：`docs/history/`（milestone-pack、migration-plan、各类审计/报告）
-- 版本变更：`CHANGELOG.md`
-
-全量测试必须通过（`python scripts/kb.py test`）；当前基线测试数量见 `CHANGELOG.md`。
-
-## License
-
-MIT（见 `LICENSE`）。
+[更新记录](CHANGELOG.md) · [Agent 接入](docs/integration/agent-integration.md) · [MIT License](LICENSE)

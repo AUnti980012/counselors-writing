@@ -155,10 +155,10 @@ def _source_projection(source, chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
     return {
         "source_id": source.source_id,
-        "title": _redact_pii(source.title[:200]),
+        "title": _redact_pii(source.title)[:200],
         "domain": source.domain[:100],
         "publisher": source.publisher[:100],
-        "snippets": [_redact_pii(c.get("text", "")[:_MAX_FIELD])
+        "snippets": [_redact_pii(c.get("text", ""))[:_MAX_FIELD]
                      for c in chunks][:_MAX_ITEMS],
     }
 
@@ -244,7 +244,7 @@ def _aggregate_generic_lineage(topic_id: str, source_ids: List[str],
 _MODE_INSTRUCTION = {
     "article": (
         "你是高校辅导员公众号推文的写作者。基于下面已批准的结构化知识（选题/案例/分析/"
-        "映射/风格/画像），写一篇四段式正文：开头钩子、事件叙述、冲突展开、价值升华。"
+        "映射/风格/画像），从学生的具体困惑写起，讲清经过、做法和仍未解决的问题。"
         "只写素材能支撑的内容，不编造数据/引文/机构/日期。"),
     "report": (
         "你是高校辅导员工作复盘报告的写作者。基于下面已批准的结构化知识，写一份结构化"
@@ -266,8 +266,7 @@ _MODE_INSTRUCTION = {
 
 _GENERIC_MODE_INSTRUCTION = {
     "article": (
-        "你是高校校园内容写作者。基于下面提供的选题与来源素材，写一篇四段式正文："
-        "开头钩子、事实叙述、要点展开、价值收束。只写来源素材能支撑的内容，不编造数据/"
+        "你是高校校园内容写作者。基于下面提供的选题与来源素材，先回答学生最关心的问题，再解释依据和下一步。只写来源素材能支撑的内容，不编造数据/"
         "引文/机构/日期。"),
     "guide": (
         "你是面向学生的校园指南写作者。基于下面提供的选题与来源素材，写一份清晰、可"
@@ -289,7 +288,7 @@ _GENERIC_MODE_INSTRUCTION = {
 
 def _mode_section_hint(mode: str) -> str:
     if mode == "article":
-        return "sections 用四段式：钩子 / 事件叙述 / 冲突展开 / 价值升华（heading 填段名）。"
+        return "sections 按内容自然分段。heading 可留空，或写给读者看的小标题，禁止把结构标签当作标题。"
     if mode == "outline":
         return "sections 是大纲的段落要点（heading 填小标题，content 填要点）。"
     return "sections 按内容自然分段（heading 可空）。"
@@ -317,6 +316,26 @@ def _case_block(c: Dict[str, Any], i: int) -> str:
     return block
 
 
+def _writing_rules(instruction, mode, model_mode, max_chars):
+    """不同写作入口共用一次字段说明、事实要求和篇幅预算。"""
+    lines = [instruction]
+    if model_mode == "economy":
+        lines.append("简洁作答，直接给正文。")
+    lines.extend([
+        "## 输出 JSON 字段（不写托管的 ID、时间戳和血缘）",
+        schema_summary("draft"),
+        "每段包含 heading（可空）和 content（正文，最多 5000 字符）。",
+        _mode_section_hint(mode),
+        "claims 只列推断和建议，使用 derived_pattern 或 recommendation，附 basis。可留空列表。",
+        "政策数字、日期、机构、引文、案例和结果须有素材支持。区分来源陈述、已核实事实和建议。",
+        "保留适用对象、办理入口、截止时间和例外。分清不同人的任务。缺失或冲突时标待核实。",
+        "隐去姓名、学号和可定位事件组合。用自然口语，不堆排比、套话或强行升华。",
+    ])
+    fixed = "\n".join(lines)
+    tail = "\n\n只输出一个合法 JSON 对象。"
+    return fixed, tail, max(1, max_chars - len(fixed) - len(tail))
+
+
 def build_write_prompt(*, mapping: Dict[str, Any], profile: Dict[str, Any],
                        cases: List[Dict[str, Any]], style: Optional[Dict[str, Any]] = None,
                        topic: Optional[Dict[str, Any]] = None,
@@ -324,27 +343,7 @@ def build_write_prompt(*, mapping: Dict[str, Any], profile: Dict[str, Any],
                        mode: str = "article", model_mode: str = "economy",
                        max_chars: int = MAX_PROMPT_CHARS) -> str:
     """最小 prompt：指令 + schema 摘要 + 白名单上下文包（总预算截断）。"""
-    fixed_lines = [_MODE_INSTRUCTION[mode]]
-    if model_mode == "economy":
-        fixed_lines.append("（economy 模式：直接、简洁地写，无需过度展开。）")
-    fixed_lines.append("\n## 输出 JSON 字段清单（只输出这些字段，不要输出 id/时间戳/血缘等托管字段）")
-    fixed_lines.append(schema_summary("draft"))
-    fixed_lines.append("\n## sections 结构")
-    fixed_lines.append("- 每项：heading（小标题，可空）+ content（正文，≤5000 字符）。")
-    fixed_lines.append(_mode_section_hint(mode))
-    fixed_lines.append("\n## claims（主要 AI 提炼的断言，可空列表）")
-    fixed_lines.append("- 只标注你从素材提炼/归纳的断言，用 fact_type=derived_pattern 或")
-    fixed_lines.append("  recommendation，必须填 basis（依据）；不要用 documented_fact/")
-    fixed_lines.append("  source_claim（那些需要证据 id，事实已由输入案例承载，lineage 回指）。")
-    fixed_lines.append("\n## 事实/推断规则")
-    fixed_lines.append("- 只写素材能支撑的内容，不编造统计、引文、机构、日期、结果、出处。")
-    fixed_lines.append("- 学生隐私是硬门槛：姓名、学号、可定位事件组合必须脱敏后再输出。")
-    fixed_lines.append("- 去 AI 味：删段末总结句、删硬升华、删「首先/其次/最后」模板连接词、")
-    fixed_lines.append("  禁 em-dash、禁排比堆砌，语言像真人辅导员在和学生说话。")
-
-    tail = "\n\n只输出一个合法 JSON 对象（不要输出 markdown 代码块以外的解释文字）。"
-    fixed = "\n".join(fixed_lines)
-    budget = max(1, max_chars - len(fixed) - len(tail))
+    fixed, tail, budget = _writing_rules(_MODE_INSTRUCTION[mode], mode, model_mode, max_chars)
 
     # 白名单上下文包（按预算截断）。核心素材（cases）优先注入，增强素材
     # （profile/mapping/style/topic/analysis）次之；任何被预算丢弃的部分都在末尾
@@ -455,26 +454,8 @@ def build_generic_write_prompt(*, topic: Dict[str, Any],
                                max_chars: int = MAX_PROMPT_CHARS) -> str:
     """通用写作最小 prompt：指令 + schema 摘要 + 白名单（topic + source 片段 + 可选
     style/profile）。事实/推断分离是通用内容的最高风险，故指令显式强调来源链。"""
-    fixed_lines = [_GENERIC_MODE_INSTRUCTION.get(mode, _GENERIC_MODE_INSTRUCTION["article"])]
-    if model_mode == "economy":
-        fixed_lines.append("（economy 模式：直接、简洁地写，无需过度展开。）")
-    fixed_lines.append("\n## 输出 JSON 字段清单（只输出这些字段，不要输出 id/时间戳/血缘等托管字段）")
-    fixed_lines.append(schema_summary("draft"))
-    fixed_lines.append("\n## sections 结构")
-    fixed_lines.append("- 每项：heading（小标题，可空）+ content（正文，≤5000 字符）。")
-    fixed_lines.append(_mode_section_hint(mode))
-    fixed_lines.append("\n## claims（主要 AI 提炼的断言，可空列表）")
-    fixed_lines.append("- 用 fact_type=derived_pattern 或 recommendation，必须填 basis（依据）。")
-    fixed_lines.append("- 不要用 documented_fact/source_claim（事实由来源素材承载，lineage 回指 source_ids）。")
-    fixed_lines.append("\n## 事实/推断规则（通用内容最高风险）")
-    fixed_lines.append("- 任何政策数字、调查数据、时间节点、机构名称，都必须来自下方来源素材；")
-    fixed_lines.append("  来源没有的信息写清楚是「推断/建议」，不得写成确定事实。")
-    fixed_lines.append("- 引用真实学生经历必须脱敏（姓名/学号/可定位事件组合）。")
-    fixed_lines.append("- 去 AI 味：删段末总结句、删硬升华、删「首先/其次/最后」、禁 em-dash、禁排比堆砌。")
-
-    tail = "\n\n只输出一个合法 JSON 对象（不要输出 markdown 代码块以外的解释文字）。"
-    fixed = "\n".join(fixed_lines)
-    budget = max(1, max_chars - len(fixed) - len(tail))
+    instruction = _GENERIC_MODE_INSTRUCTION.get(mode, _GENERIC_MODE_INSTRUCTION["article"])
+    fixed, tail, budget = _writing_rules(instruction, mode, model_mode, max_chars)
 
     blocks: List[str] = ["\n## 已批准的选题与来源素材（只基于这些写作，禁止编造素材外内容）"]
     used = 0
@@ -543,6 +524,57 @@ def _inject_draft(data: Dict[str, Any], draft_id: str, lineage: Dict[str, Any],
     return data
 
 
+def prepare_writing(repo, *, mapping_id=None, topic_id=None, analysis_id=None,
+                    style_id=None, profile_id=None, source_ids=None):
+    """预览和正式写作共用同一份输入检查、素材投影和来源记录。"""
+    if not mapping_id and not topic_id:
+        raise ValueError("write 需要 --mapping（案例写作）或 --topic（通用写作）")
+    if analysis_id and not mapping_id:
+        raise ValueError("--analysis 仅用于案例写作（需 --mapping），通用写作不接受 analysis")
+
+    def load(get, key, name):
+        record = get(key)
+        if record is None:
+            raise WriteInputError(f"{name} 不存在：{key}")
+        return record
+
+    topic = load(repo.get_topic, topic_id, "topic") if topic_id else None
+    if topic:
+        require_reviewed_hot_topic(topic)
+    style = _style_projection(load(repo.get_style, style_id, "style")) if style_id else None
+
+    if mapping_id:
+        mapping = load(repo.get_mapping, mapping_id, "mapping")
+        profile = load(repo.get_profile, mapping.profile_id, "profile")
+        cases = [load(repo.get_case, cid, "case") for cid in mapping.case_ids]
+        analysis = load(repo.get_analysis, analysis_id, "analysis") if analysis_id else None
+        context = dict(mapping=_mapping_projection(mapping), profile=_profile_projection(profile),
+                       cases=[_write_case_projection(c) for c in cases], style=style,
+                       topic=_topic_projection(topic) if topic else None,
+                       analysis=_analysis_projection(analysis) if analysis else None)
+        lineage = _aggregate_lineage(cases, mapping_id, mapping.profile_id,
+                                     topic_id, analysis_id, style_id)
+    else:
+        profile = load(repo.get_profile, profile_id, "profile") if profile_id else None
+        ids = list(source_ids or topic.source_basis.source_ids)
+        if len(ids) > 50:
+            raise WriteInputError("来源超过草稿可记录的 50 条，请先筛选。")
+        sources = []
+        for sid in ids[:_MAX_SOURCES]:
+            source = load(repo.get_source, sid, "source")
+            chunks = repo.source_chunks(sid, limit=_MAX_SOURCE_SNIPPETS)
+            sources.append(_source_projection(source, chunks))
+        context = dict(topic=_generic_topic_projection(topic), sources=sources, style=style,
+                       profile=_profile_projection(profile) if profile else None)
+        lineage = _aggregate_generic_lineage(topic_id, ids, style_id, profile_id, topic.evidence_basis)
+    return context, lineage
+
+
+def writing_prompt(context, mode, model_mode):
+    build = build_write_prompt if "mapping" in context else build_generic_write_prompt
+    return build(**context, mode=mode, model_mode=model_mode)
+
+
 def write(*, mapping_id: str = None, topic_id: str = None,
           llm_fn: Callable[[str], str], deps: ExtractionDeps = None,
           analysis_id: str = None, style_id: str = None, profile_id: str = None,
@@ -558,67 +590,22 @@ def write(*, mapping_id: str = None, topic_id: str = None,
     """
     if mode not in WRITE_MODES:
         raise ValueError(f"未知写作模式：{mode!r}（可用：{WRITE_MODES}）")
-    if mapping_id is None and topic_id is None:
-        raise ValueError("write 需要 --mapping（案例写作）或 --topic（通用写作）")
-    if analysis_id is not None and mapping_id is None:
-        raise ValueError("--analysis 仅用于案例写作（需 --mapping），通用写作不接受 analysis")
     deps = deps or default_extraction_deps()
-
-    if mapping_id is not None:
-        return _write_case(mapping_id=mapping_id, llm_fn=llm_fn, deps=deps,
-                           topic_id=topic_id, analysis_id=analysis_id,
-                           style_id=style_id, mode=mode, model_mode=model_mode,
-                           use_cache=use_cache, task_id=task_id)
-    return _write_generic(topic_id=topic_id, llm_fn=llm_fn, deps=deps,
-                          style_id=style_id, profile_id=profile_id,
-                          source_ids=source_ids, mode=mode, model_mode=model_mode,
-                          use_cache=use_cache, task_id=task_id)
-
-
-def _write_case(*, mapping_id: str, llm_fn: Callable[[str], str],
-                deps: ExtractionDeps, topic_id: str = None, analysis_id: str = None,
-                style_id: str = None, mode: str = "article",
-                model_mode: str = "economy", use_cache: bool = True,
-                task_id: str = None) -> Dict[str, Any]:
-    """案例写作：mapping → cases → 白名单投影 → prompt → DraftRecord。"""
-    mapping = deps.repo.get_mapping(mapping_id)
-    if mapping is None:
-        raise WriteInputError(f"mapping 不存在：{mapping_id}（先 kb.py mapping 产出映射）")
-    profile = deps.repo.get_profile(mapping.profile_id)
-    if profile is None:
-        raise WriteInputError(f"profile 不存在：{mapping.profile_id}")
-    cases = []
-    for cid in mapping.case_ids:
-        case = deps.repo.get_case(cid)
-        if case is None:
-            raise WriteInputError(f"case 不存在：{cid}")
-        cases.append(case)
-    style = deps.repo.get_style(style_id) if style_id else None
-    if style_id and style is None:
-        raise WriteInputError(f"style 不存在：{style_id}")
-    topic = deps.repo.get_topic(topic_id) if topic_id else None
-    if topic_id and topic is None:
-        raise WriteInputError(f"topic 不存在：{topic_id}")
-    analysis = deps.repo.get_analysis(analysis_id) if analysis_id else None
-    if analysis_id and analysis is None:
-        raise WriteInputError(f"analysis 不存在：{analysis_id}")
-
-    case_proj = [_write_case_projection(c) for c in cases]
-    mapping_proj = _mapping_projection(mapping)
-    profile_proj = _profile_projection(profile)
-    style_proj = _style_projection(style) if style else None
-    topic_proj = _topic_projection(topic) if topic else None
-    analysis_proj = _analysis_projection(analysis) if analysis else None
-    lineage = _aggregate_lineage(cases, mapping_id, mapping.profile_id,
-                                 topic_id, analysis_id, style_id)
-    content_digest = hashlib.sha256(
-        json.dumps({"mapping": mapping_proj, "profile": profile_proj,
-                    "style": style_proj, "topic": topic_proj,
-                    "analysis": analysis_proj, "cases": case_proj,
-                    "lineage": lineage},
-                   ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
-    cache_key = writing_cache_key(f"mapping:{mapping_id}", mode, model_mode, content_digest)
-    draft_id = draft_id_for(mapping_id, mode, model_mode, style_id, topic_id, analysis_id)
+    context, lineage = prepare_writing(
+        deps.repo, mapping_id=mapping_id, topic_id=topic_id, analysis_id=analysis_id,
+        style_id=style_id, profile_id=profile_id, source_ids=source_ids)
+    content_digest = hashlib.sha256(json.dumps(
+        {**context, "lineage": lineage}, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    if mapping_id:
+        key = f"mapping:{mapping_id}"
+        anchor = {"mapping_id": mapping_id}
+        draft_id = draft_id_for(mapping_id, mode, model_mode, style_id, topic_id, analysis_id)
+    else:
+        key = f"topic:{topic_id}"
+        anchor = {"topic_id": topic_id, "source_ids": lineage["source_ids"]}
+        draft_id = draft_id_for(None, mode, model_mode, style_id, topic_id,
+                                None, profile_id, lineage["source_ids"])
+    cache_key = writing_cache_key(key, mode, model_mode, content_digest)
 
     # P3-3：--result 绑定预检必须先于 Cache Lookup（HIT 不能绕过 binding 校验）
     preflight_binding(llm_fn)
@@ -631,80 +618,9 @@ def _write_case(*, mapping_id: str, llm_fn: Callable[[str], str],
                 ptr["reused"] = True
                 return ptr
 
-    base_prompt = build_write_prompt(
-        mapping=mapping_proj, profile=profile_proj, cases=case_proj, style=style_proj,
-        topic=topic_proj, analysis=analysis_proj, mode=mode, model_mode=model_mode)
+    base_prompt = writing_prompt(context, mode, model_mode)
     success_data, errors, attempts, _ = _run_llm_loop(
         llm_fn, base_prompt, draft_id, lineage, style_id, mode)
-
-    anchor = {"mapping_id": mapping_id}
-    if success_data is None:
-        return _fail(deps, draft_id, anchor, attempts, errors, mode, model_mode)
-    return _succeed(deps, draft_id, anchor, success_data, attempts, mode,
-                    model_mode, cache_key, task_id)
-
-
-def _write_generic(*, topic_id: str, llm_fn: Callable[[str], str],
-                   deps: ExtractionDeps, style_id: str = None,
-                   profile_id: str = None, source_ids: List[str] = None,
-                   mode: str = "article", model_mode: str = "economy",
-                   use_cache: bool = True, task_id: str = None) -> Dict[str, Any]:
-    """通用写作：topic → 来源片段 → 白名单投影 → prompt → DraftRecord（无 case/mapping）。"""
-    topic = deps.repo.get_topic(topic_id)
-    if topic is None:
-        raise WriteInputError(f"topic 不存在：{topic_id}（先 kb.py extract --extractor topic_signal 产出选题）")
-    # P0-3：热点来源选题的审核门禁（未筛查/未通过不得进入正式写作）
-    require_reviewed_hot_topic(topic)
-    style = deps.repo.get_style(style_id) if style_id else None
-    if style_id and style is None:
-        raise WriteInputError(f"style 不存在：{style_id}")
-    profile = deps.repo.get_profile(profile_id) if profile_id else None
-    if profile_id and profile is None:
-        raise WriteInputError(f"profile 不存在：{profile_id}")
-
-    # 来源解析：优先显式 source_ids，否则回退选题 source_basis.source_ids
-    resolved_source_ids = list(source_ids or [])
-    if not resolved_source_ids:
-        resolved_source_ids = list(topic.source_basis.source_ids)
-    sources = []
-    for sid in resolved_source_ids[:_MAX_SOURCES]:
-        src = deps.repo.get_source(sid)
-        if src is None:
-            raise WriteInputError(f"source 不存在：{sid}")
-        chunks = deps.repo.source_chunks(sid, limit=_MAX_SOURCE_SNIPPETS)
-        sources.append(_source_projection(src, chunks))
-
-    topic_proj = _generic_topic_projection(topic)
-    style_proj = _style_projection(style) if style else None
-    profile_proj = _profile_projection(profile) if profile else None
-    lineage = _aggregate_generic_lineage(topic_id, resolved_source_ids, style_id,
-                                         profile_id, topic.evidence_basis)
-    content_digest = hashlib.sha256(
-        json.dumps({"topic": topic_proj, "sources": sources, "style": style_proj,
-                    "profile": profile_proj, "lineage": lineage},
-                   ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
-    cache_key = writing_cache_key(f"topic:{topic_id}", mode, model_mode, content_digest)
-    draft_id = draft_id_for(None, mode, model_mode, style_id, topic_id,
-                            None, profile_id, resolved_source_ids)
-
-    # P3-3：--result 绑定预检必须先于 Cache Lookup（HIT 不能绕过 binding 校验）
-    preflight_binding(llm_fn)
-
-    if use_cache:
-        cached, _ = deps.cache.get("tasks", cache_key)
-        if cached is not None:
-            ptr = _decode_cached(cached)
-            if ptr is not None and deps.repo.has_record("draft", ptr.get("draft_id", "")):
-                ptr["reused"] = True
-                return ptr
-
-    base_prompt = build_generic_write_prompt(
-        topic=topic_proj, sources=sources, style=style_proj, profile=profile_proj,
-        mode=mode, model_mode=model_mode)
-    success_data, errors, attempts, _ = _run_llm_loop(
-        llm_fn, base_prompt, draft_id, lineage, style_id, mode)
-
-    anchor = {"topic_id": topic_id, "source_ids": lineage["source_ids"]}
     if success_data is None:
         return _fail(deps, draft_id, anchor, attempts, errors, mode, model_mode)
     return _succeed(deps, draft_id, anchor, success_data, attempts, mode,

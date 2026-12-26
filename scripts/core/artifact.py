@@ -129,6 +129,8 @@ class ArtifactStore:
             ext = Path(filename).suffix
             if 1 <= len(ext) <= 10 and ext[1:].isalnum():
                 return ext.lower()
+        if artifact_type == "final_output":
+            return ".md"
         tail = artifact_type.rsplit("_", 1)[-1]
         if tail and tail.isalnum() and len(tail) <= 10:
             return "." + tail.lower()

@@ -144,6 +144,7 @@ class WriterTests(unittest.TestCase):
             mapping=_mapping_projection(mapping), profile=_pp(profile),
             cases=[_write_case_projection(case)])
         self.assertIn("班会案例", prompt)
+        self.assertNotIn("四段式", prompt)
         self.assertIn("提问式引导", prompt, "mapping 的 transferable_elements 应注入")
         self.assertNotIn("case-b", prompt, "deny：未批准的 case 不得注入")
         self.assertNotIn("raw_html", prompt, "deny：raw HTML 不得注入")

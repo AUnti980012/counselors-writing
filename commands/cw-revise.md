@@ -10,7 +10,7 @@ argument-hint: 修改目标 + 文章文件 / draft id
 **步骤**
 1. 机械项（确定性）：`kb.py deai --fix <file>` + `kb.py punctuation --fix <file>`
 2. 语义项：读 draft 全文做有界修订（保留事实依据，不无条件全文重写）
-3. 事实/结构变化 → 重新 `kb.py audit --draft <id>`（按影响范围）
+3. 正式稿有改动 → 对当前版本重新 `kb.py audit --draft <id>`
 
 **输出**：修订后正文 + 修改摘要/差异
 
