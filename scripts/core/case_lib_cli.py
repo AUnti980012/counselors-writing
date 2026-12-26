@@ -60,6 +60,16 @@ def _v1_case_to_record(data: dict) -> dict:
     }
 
 
+def contains_identifiers(data):
+    from core.extract import _redact_pii
+    if isinstance(data, dict):
+        return any(contains_identifiers(v) for k, v in data.items()
+                   if k != "id" and not k.endswith(("_id", "_ids", "_at")))
+    if isinstance(data, list):
+        return any(contains_identifiers(v) for v in data)
+    return isinstance(data, str) and _redact_pii(data) != data
+
+
 def cmd_add() -> int:
     from pydantic import ValidationError
 
@@ -77,6 +87,9 @@ def cmd_add() -> int:
     if not isinstance(data, dict):
         print("错误：stdin 顶层不是 JSON 对象", file=sys.stderr)
         return 1
+    if contains_identifiers(data):
+        print("请先匿名化案例中的标识和联系方式，再存档。", file=sys.stderr)
+        return 2
     if "source_material" in data and "background" not in data:
         data = _v1_case_to_record(data)
     try:

@@ -31,6 +31,6 @@ def fts_search(conn: sqlite3.Connection, fts_table: str, columns: List[str],
     phrase = escape_match_phrase(kw)
     col_sql = ", ".join(columns)
     rows = conn.execute(
-        f"SELECT {col_sql} FROM {fts_table} WHERE {fts_table} MATCH ? LIMIT ?",
+        f"SELECT {col_sql} FROM {fts_table} WHERE {fts_table} MATCH ? ORDER BY rank LIMIT ?",
         (phrase, max(1, top))).fetchall()
     return list(rows)

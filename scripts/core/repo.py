@@ -134,6 +134,12 @@ class Repository:
     # ---- 便捷方法 ----
 
     def save_case(self, record: CaseRecord) -> None:
+        # 相同素材重复提交不再刷新时间或追加镜像。
+        previous = self.get_case(record.case_id) if isinstance(record, CaseRecord) else None
+        if previous is not None:
+            omit = {"created_at", "updated_at"}
+            if previous.model_dump(exclude=omit) == record.model_dump(exclude=omit):
+                return
         self.save_record("case", record)
 
     def get_case(self, case_id: str) -> Optional[CaseRecord]:
@@ -389,29 +395,39 @@ class Repository:
         trigram 只索引 ≥3 字符的查询（3-gram 本质限制），短词退化子串扫描。
         """
         top = max(1, min(top, SEARCH_TOP_MAX))
-        if search.get_tokenizer(self.conn) == "trigram" and len(kw) >= 3:
-            rows = search.fts_search(self.conn, "cases_fts",
-                                     ["case_id", "title", "tags"], kw, top)
-            out: List[Dict[str, Any]] = []
-            for r in rows:
-                base = self.conn.execute(
-                    "SELECT fact_count, updated_at FROM cases WHERE case_id=?",
-                    (r["case_id"],)).fetchone()
-                out.append({"case_id": r["case_id"], "title": r["title"],
-                            "tags": json.loads(r["tags"] or "[]"),
-                            "fact_count": base["fact_count"] if base else 0,
-                            "updated_at": base["updated_at"] if base else ""})
-            return out
-        return self._scan_canonical("case", kw, top,
-                                    lambda r: kw in json.dumps(
-                                        [r.case_id, r.title, r.background, r.tags],
-                                        ensure_ascii=False))
+        # 一、二字中文词无法走 trigram。直接使用已有投影，避免逐个打开案例文件。
+        if len(kw) < 3 or search.get_tokenizer(self.conn) != "trigram":
+            rows = self.conn.execute(
+                """SELECT c.* FROM cases c JOIN cases_fts f ON f.case_id=c.case_id
+                   WHERE instr(c.title, ?) OR instr(c.tags, ?) OR instr(f.background, ?)
+                      OR instr(c.case_id, ?)
+                   ORDER BY (c.title=?) DESC, (instr(c.title, ?)>0) DESC,
+                            (instr(c.tags, ?)>0) DESC, c.updated_at DESC, c.case_id LIMIT ?""",
+                (kw,) * 7 + (top,)).fetchall()
+            return [{"case_id": r["case_id"], "title": r["title"], "tags": json.loads(r["tags"]),
+                     "fact_count": r["fact_count"], "updated_at": r["updated_at"]} for r in rows]
+        rows = search.fts_search(self.conn, "cases_fts",
+                                 ["case_id", "title", "tags"], kw, top)
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            base = self.conn.execute(
+                "SELECT fact_count, updated_at FROM cases WHERE case_id=?",
+                (r["case_id"],)).fetchone()
+            out.append({"case_id": r["case_id"], "title": r["title"],
+                        "tags": json.loads(r["tags"] or "[]"),
+                        "fact_count": base["fact_count"] if base else 0,
+                        "updated_at": base["updated_at"] if base else ""})
+        return out
 
     def search_styles(self, kw: str, top: int = 10) -> List[Dict[str, Any]]:
         """风格检索 L1：style_id/origin/tags/usage_count（seed + user 都覆盖）。"""
         top = max(1, min(top, STYLE_TOP_MAX))
         out: List[Dict[str, Any]] = []
         if search.get_tokenizer(self.conn) == "trigram" and len(kw) >= 3:
+            # 新库还没有执行过重建，首次查找也应能找到三份内置风格。
+            for style in self._all_seed_styles():
+                if not self.conn.execute("SELECT 1 FROM styles WHERE style_id=?", (style.style_id,)).fetchone():
+                    self._sync_index("style", style)
             rows = search.fts_search(self.conn, "styles_fts",
                                      ["style_id", "tags"], kw, top * 3)
             for r in rows:

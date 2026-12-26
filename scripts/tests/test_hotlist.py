@@ -82,6 +82,13 @@ class WeiboTests(unittest.TestCase):
 
 
 class TophubTests(unittest.TestCase):
+    def test_filter_ad_in_heat_only_and_keep_subsidy(self):
+        data = ('<span class="t">面巾纸</span><span class="e">券后¥12.8</span>'
+                '<span class="t">元旦放假</span>'
+                '<span class="t">奖学金500元</span><span class="e">20万</span>')
+        self.assertEqual(parse_tophub(data), [{"title":"元旦放假", "heat":""},
+                                              {"title":"奖学金500元", "heat":"20万"}])
+
     def test_parse_filters_ads_and_dedups(self):
         items = parse_tophub(TOPHUB_HTML)
         self.assertEqual([it["title"] for it in items],

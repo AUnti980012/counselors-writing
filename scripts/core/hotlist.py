@@ -13,6 +13,7 @@ M3 增强（不改变输出 shape）：
 """
 from __future__ import annotations
 
+from html import unescape
 import re
 import urllib.parse
 from typing import List, Optional
@@ -22,8 +23,8 @@ from core.fetcher import FetchBlocked, Fetcher
 WEIBO_HOT_URL = "https://weibo.com/ajax/side/hotSearch"
 TOPHUB_URL = "https://tophub.today/"
 
-# 电商/带货条目过滤（V1 语义原样）
-_AD_KEYWORDS = ("券后", "原价", "¥", "热销", "秒杀", "任选", "包邮", "元")
+# 只过滤明确促销信息，避免误删带「元」的奖助学金和元旦通知。
+_AD_KEYWORDS = ("券后", "原价", "¥", "热销", "秒杀", "包邮", "到手价", "￥")
 
 
 def _default_fetcher() -> Fetcher:
@@ -50,16 +51,14 @@ def _is_ad(title: str) -> bool:
 
 
 def parse_tophub(html: str) -> List[dict]:
-    """提取 tophub 首页时事热点（V1 正则原样：<span class="t">/<span class="e">）。"""
-    titles = re.findall(r'<span class="t">([^<]+)</span>', html)
-    heats = re.findall(r'<span class="e">([^<]+)</span>', html)
+    """逐项读取标题及紧随其后的热度，避免热度缺失后错配相邻条目。"""
     items = []
-    for i, t in enumerate(titles):
-        t = t.strip()
-        if not t or _is_ad(t):
-            continue
-        heat = heats[i].strip() if i < len(heats) else ""
-        items.append({"title": t, "heat": heat})
+    for row in html.split('<span class="t">')[1:]:
+        title = unescape(row.partition("<")[0]).strip()
+        heat_match = re.search(r'<span class="e">([^<]*)</span>', row)
+        heat = unescape(heat_match[1]).strip() if heat_match else ""
+        if title and not _is_ad(title) and not _is_ad(heat):
+            items.append({"title": title, "heat": heat})
     return _dedup(items)
 
 

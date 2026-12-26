@@ -242,6 +242,30 @@ class CacheManager:
             report["namespaces"][ns] = stats
         return report
 
+    def trim(self, max_mb: int, dry_run=True):
+        """只选取可再生成的缓存，过期优先，其次按最近访问时间清理。"""
+        if max_mb < 1:
+            raise ValueError("缓存上限至少 1 MB")
+        items = []
+        for folder in self.ns_dirs.values():
+            for path in folder.glob("*.json"):
+                entry = self._load_meta(path)
+                payload = path.with_suffix(".bin")
+                if entry and payload.is_file():
+                    items.append((not entry.is_expired(), entry.last_accessed, path,
+                                  path.stat().st_size + payload.stat().st_size))
+        total = sum(row[3] for row in items)
+        removed = count = 0
+        for _, _, path, size in sorted(items):
+            if total - removed <= max_mb * 1024 * 1024:
+                break
+            if not dry_run:
+                path.unlink(missing_ok=True)
+                path.with_suffix(".bin").unlink(missing_ok=True)
+            removed += size
+            count += 1
+        return {"dry_run": dry_run, "deleted": count, "reclaimed_bytes": removed}
+
     def purge(self, dry_run: bool = True, ns: str = None) -> Dict[str, Any]:
         """清理过期条目。默认 dry-run（只报不删）；--apply 才删除 .json+.bin。
 

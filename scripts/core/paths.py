@@ -1,6 +1,8 @@
 """路径解析：全部基于 __file__ 相对定位，零硬编码、零 Windows 假设。"""
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 # scripts/core/paths.py → parents[0]=core, [1]=scripts, [2]=skill 根目录
@@ -9,11 +11,28 @@ SCRIPTS_DIR = ROOT / "scripts"
 CORE_DIR = SCRIPTS_DIR / "core"
 TESTS_DIR = SCRIPTS_DIR / "tests"
 
-DATA_DIR = ROOT / "data"
-SCHEMAS_DIR = DATA_DIR / "schemas"
+# 安装版把用户数据放到技能目录外，更新代码不会替换原知识库。
+# 源码版沿用原目录，测试和多账号环境可显式隔离。
+def user_root() -> Path:
+    if os.environ.get("CW_HOME"):
+        return Path(os.environ["CW_HOME"]).expanduser().resolve()
+    if not (ROOT / "visualization/portable/viewer.html.gz").is_file():
+        return ROOT
+    if sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+    elif os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return base / "counselors-writing"
+
+
+USER_ROOT = user_root()
+DATA_DIR = USER_ROOT / "data"
+SCHEMAS_DIR = ROOT / "data/schemas"
 KNOWLEDGE_DIR = DATA_DIR / "knowledge"
 STYLES_DIR = KNOWLEDGE_DIR / "styles"
-SEED_PATH = STYLES_DIR / "seed.json"
+SEED_PATH = ROOT / "data/knowledge/styles/seed.json"
 
 # M2 起使用：registry / artifacts / index.db / backups
 REGISTRY_DIR = DATA_DIR / "registry"
@@ -23,7 +42,7 @@ BACKUPS_DIR = DATA_DIR / "backups"
 REGISTRY_ARTIFACTS_PATH = REGISTRY_DIR / "artifacts.jsonl"
 
 # cache 四层（pack 规范命名空间）：raw / processed / extraction / tasks
-CACHE_DIR = ROOT / "cache"
+CACHE_DIR = USER_ROOT / "cache"
 CACHE_NAMESPACES = ["raw", "processed", "extraction", "tasks"]
 CACHE_NS_DIRS = {ns: CACHE_DIR / ns for ns in CACHE_NAMESPACES}
 

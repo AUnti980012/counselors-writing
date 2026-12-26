@@ -103,7 +103,7 @@ python scripts/kb.py analysis --case case-abc --result /tmp/analysis_result.json
 
 使用 wrapper 时，`--result` 会校验 `operation` 与 `input_digest` 是否与当前命令一致（不一致 → exit 2，拒绝写入，源数据不损坏），再解包出 `result` 走后续流程。单独审核兼容未绑定的原始 JSON，但无法检查错稿。
 
-**审核并导出**使用 `audit --draft <id> --render`。配合 `--prompt-only` 时只返回请求。配合 `--result` 时必须使用 wrapper，审核摘要包含当前稿件正文和文体。旧版审核请求需要重新获取。配合 `--llm-cmd` 时直接审核。只有通过后才调用原有导出校验并增加 `output` 字段，文件路径见 `output.path`。单独审核及已有审核的独立导出方式保留。
+**审核并导出**使用 `audit --draft <id> --render`。配合 `--prompt-only` 时只返回请求。配合 `--result` 时必须使用 wrapper，审核摘要包含当前稿件正文、文体和本次核对的来源摘要。旧版审核请求需要重新获取。配合 `--llm-cmd` 时直接审核。只有通过后才调用原有导出校验并增加 `output` 字段，完整路径见 `output.file`，相对资料目录的路径见 `output.path`。单独审核及已有审核的独立导出方式保留。
 
 Python 读取文件 → parse → 确定性字段注入（剥离 LLM 越权的 id/状态，补 id+来源+证据）→ PII 脱敏 → Pydantic 校验 → 落 knowledge/artifact/索引/缓存。返回结构与 `--llm-cmd` 完全一致。
 
@@ -147,7 +147,7 @@ python scripts/kb.py extract doc-xyz --extractor case_facts --result case.json
 | JSON 无效 | Python 拒绝（parse 失败），不落 knowledge |
 | 校验失败 | 进入既有 self-correction（≤2）→ 仍失败则落 `failed` artifact + 保留 raw，可修复后重跑 |
 | 中断 | 用 `kb.py task create/resume` 断点续跑（16 态状态机 + context_refs） |
-| 二次回灌同一结果 | 提取、分析和写作可复用缓存。审核显式传入结果文件时重新校验该文件，以本次结论为准 |
+| 二次回灌同一结果 | 提取和分析可复用缓存。写作、审核显式传入结果文件时以本次版本为准 |
 
 ## 9. 边界
 

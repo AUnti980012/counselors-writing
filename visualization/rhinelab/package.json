@@ -8,14 +8,19 @@
     "postinstall": "node scripts/patch-rolling-number.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc && vite build",
-    "check:content": "node --test scripts/check-content.mjs"
+    "check:content": "node --test scripts/check-content.mjs",
+    "build:portable": "node scripts/build-portable.mjs"
   },
   "dependencies": {
     "@kitlangton/rolling-number": "0.4.1",
     "three": "^0.183.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
     "@types/three": "^0.183.0",
+    "draco3dgltf": "1.5.9",
     "prettier": "^3.9.6",
     "typescript": "^5.9.3",
     "vite": "^7.3.1"

@@ -1,5 +1,6 @@
 """从独立工作目录运行真实 CLI，验证简化流程不跳过审核。"""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,7 @@ class ShortWorkflowTests(unittest.TestCase):
         self.draft.write_text(draft.model_dump_json(), encoding="utf-8")
 
     def cli(self, *args, stdin="", code=0):
-        r = subprocess.run([sys.executable, "scripts/kb.py", *args], cwd=self.root,
+        r = subprocess.run([sys.executable, "scripts/kb.py", *args], cwd=self.root, env={**os.environ, "CW_HOME": str(self.root)},
                            input=stdin, capture_output=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, code, r.stderr + r.stdout)
         return json.loads(r.stdout) if r.stdout else None
@@ -99,6 +100,19 @@ class ShortWorkflowTests(unittest.TestCase):
         (self.root / "review.json").write_text(json.dumps(VALID_AUDIT), encoding="utf-8")
         self.render(code=2)
         self.assertFalse(list(self.root.glob("data/knowledge/audits/*.json")))
+
+    def test_new_write_result_replaces_cached_text(self):
+        from core.schema import TopicRecord
+        topic = TopicRecord(topic_id="top-new", title="选课")
+        path = self.root / "data/knowledge/topics/top-new.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(topic.model_dump_json(), encoding="utf-8")
+        for title in ("原稿", "改后的标题"):
+            value = {"title": title, "sections": [{"content": "给新生的选课提醒。"}]}
+            (self.root / "write.json").write_text(json.dumps(value), encoding="utf-8")
+            result = self.cli("write", "--topic", "top-new", "--result", "write.json")
+            saved = self.draft.parent / (result["draft_id"] + ".json")
+            self.assertEqual(json.loads(saved.read_text(encoding="utf-8"))["title"], title)
 
     def test_student_material_masked_before_storage(self):
         data = self.cli("ingest", "--student", "--title", "2026123401",

@@ -23,7 +23,7 @@ from core.atomic import atomic_write_bytes, atomic_write_json
 
 # 相对本脚本的仓库根（scripts/ 的上一级）
 REPO_ROOT = Path(__file__).resolve().parent.parent
-KNOWLEDGE = REPO_ROOT / "data" / "knowledge"
+from core.paths import KNOWLEDGE_DIR as KNOWLEDGE, SEED_PATH
 
 # 兜底 URL：无独立来源 URL 的实体（风格/审核等）统一回指仓库
 FALLBACK_URL = "https://github.com/AUnti980012/counselors-writing"
@@ -53,7 +53,7 @@ def _load_dir(entity: str) -> list[dict]:
 def _load_styles() -> list[dict]:
     """风格 = seed.json 信封 entries + 独立 style-*.json。"""
     out: list[dict] = []
-    seed_path = KNOWLEDGE / "styles" / "seed.json"
+    seed_path = SEED_PATH
     if seed_path.exists():
         try:
             envelope = json.loads(seed_path.read_text(encoding="utf-8"))

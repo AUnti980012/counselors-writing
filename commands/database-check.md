@@ -1,16 +1,10 @@
 ---
-description: 打开数据库可视化系统，查看 counselors-writing 知识库档案阵列
-argument-hint: 可选 RhineLabUI 目录
+description: 按需打开高校辅导员本机的三维档案，展示五类资料
+argument-hint: 可选其他可视化项目目录
 ---
 
-把 counselors-writing 知识库最新数据导出为 RhineLabUI 的档案阵列，并在浏览器打开可视化网页。
+只有请求查看三维档案时才执行 `python scripts/database_check.py`。上传包内置压缩模板，首次查看时解包，以后查看时刷新本地快照。浏览器直接打开本机 HTML，无需 Node.js。没有图形环境可加 `--no-open`，把本机路径交给老师。普通检索只用 kb.py，不解压查看器。
 
-**输入**：默认使用仓库内的 `visualization/rhinelab`。指定其他副本时传入目录路径。
+完整源码开发版使用 `visualization/rhinelab` 下的 Vite 项目，首次运行需 `npm ci --prefix visualization/rhinelab`。需要其他兼容副本时显式指定 `--rhinelab-dir <目录>`。
 
-**步骤**
-1. 第一次使用，运行 `npm ci --prefix visualization/rhinelab` 安装内置副本的依赖。
-2. 运行 `python scripts/database_check.py`。指定其他兼容副本时加 `--rhinelab-dir <目录>`。
-
-**输出**：浏览器打开 `http://127.0.0.1:5173`，展示案例 / 选题 / 来源 / 审核 / 风格五类档案。
-
-**铁律**：只导出并打开可视化，不修改知识库任何数据；可视化数据以 `data/knowledge/` 的 canonical JSON 为唯一真相源，`content/archives.json` 是导出产物。
+资料只读取本地知识库。快照含私有信息，请勿上传或转发。

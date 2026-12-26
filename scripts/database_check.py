@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import argparse
+import gzip
+import json
 import subprocess
 import sys
 import time
@@ -21,7 +23,9 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from export_rhinelab import DEFAULT_OUT
+from core.atomic import atomic_write_bytes
+from core.paths import USER_ROOT
+from export_rhinelab import DEFAULT_OUT, build_content
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXPORT_SCRIPT = REPO_ROOT / "scripts" / "export_rhinelab.py"
@@ -67,6 +71,17 @@ def _wait(url: str, timeout: float = 40.0) -> bool:
     return False
 
 
+def portable_view(template: Path, target: Path, content: dict) -> Path:
+    """查看时才解压，用户内容只放在本机私有目录，不发送到网络。"""
+    html = gzip.decompress(template.read_bytes())
+    marker = b"__CW_LOCAL_DATA__"
+    if html.count(marker) != 1:
+        raise ValueError("档案页面模板损坏")
+    data = json.dumps(content, ensure_ascii=False).replace("<", r"\u003c").replace(">", r"\u003e")
+    atomic_write_bytes(target, html.replace(marker, data.encode("utf-8")))
+    return target
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="导出 counselors-writing 知识库并打开 RhineLabUI 可视化"
@@ -81,6 +96,17 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     rhinelab_dir = Path(args.rhinelab_dir).expanduser().resolve()
+    template = rhinelab_dir.parent / "portable/viewer.html.gz"
+    if rhinelab_dir == RHINELAB_DIR.resolve() and template.is_file():
+        try:
+            path = portable_view(template, USER_ROOT / "cache/viewer/archives.html", build_content())
+        except (OSError, EOFError, ValueError) as exc:
+            print(f"生成本地档案失败：{exc}", file=sys.stderr)
+            return 1
+        print(f"本机档案（含私有数据，请勿转发）：{path}")
+        if not args.no_open:
+            webbrowser.open(path.as_uri())
+        return 0
     if not (rhinelab_dir / "package.json").is_file():
         print(f"找不到 RhineLabUI 项目：{rhinelab_dir}", file=sys.stderr)
         return 1

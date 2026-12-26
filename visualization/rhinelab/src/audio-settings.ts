@@ -7,6 +7,7 @@ export function audioSettingsMarkup(prefs: AudioPreferences) {
       ["music", "musicVolume", "BACKGROUND MUSIC", "观测室 · 背景音乐"],
     ] as const
   )
+    .filter(([key]) => import.meta.env.MODE !== "portable" || key !== "music")
     .map(
       ([toggle, volume, title, description]) => `<div class="audio-setting">
     <label class="audio-toggle"><div><strong>${title}</strong><span>${description}</span></div><input type="checkbox" data-pref="${toggle}" ${prefs[toggle] ? "checked" : ""}/><i class="toggle"></i></label>

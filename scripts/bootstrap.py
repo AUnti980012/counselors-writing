@@ -1,50 +1,48 @@
-#!/usr/bin/env python3
-"""bootstrap.py — 环境探测（跨 Agent 第一入口）。
-
-检查 Python ≥3.10 与 pydantic ≥2；缺失时明确报错 + 安装指引（不静默降级）。
-退出码：0 就绪 / 3 依赖缺失。
-"""
+"""默认只探测；用户启用本地功能时初始化。如需下载，显式指定 --install。"""
 from __future__ import annotations
 
+import argparse
+import os
+from pathlib import Path
+import subprocess
 import sys
 
 from core.encoding import reconfigure_utf8
-from core.errors import EXIT_DEPENDENCY, EXIT_OK
-from core.paths import ROOT
+from core.paths import USER_ROOT, SCRIPTS_DIR
 
 reconfigure_utf8()
 
-MIN_PY = (3, 10)  # 代码实际使用 X | None 联合类型与内建泛型 list[...]，需 3.10+
-MIN_PYDANTIC = "2.0"
 
-
-def main() -> int:
-    report = {
-        "repo": str(ROOT),
-        "python": sys.version.split()[0],
-        "pydantic": None,
-        "ready": False,
-    }
-    problems: list = []
-    if sys.version_info < MIN_PY:
-        problems.append(f"Python 版本过低（{sys.version.split()[0]} < 3.10）")
+def main():
+    parser = argparse.ArgumentParser(description="准备本机案例库和审核功能")
+    parser.add_argument("--prepare", action="store_true", help="依赖就绪时初始化索引")
+    parser.add_argument("--install", action="store_true", help="允许为独立环境下载缺少的依赖")
+    args = parser.parse_args()
+    if sys.version_info < (3, 10):
+        print("需要 Python 3.10 或更高版本。仍可在对话里写稿。")
+        return 3
     try:
         import pydantic
-        report["pydantic"] = pydantic.VERSION
+        ready = pydantic.VERSION.split(".")[0] == "2"
     except ImportError:
-        problems.append("pydantic 未安装（核心校验链依赖 pydantic>=2）")
-    report["ready"] = not problems
-    for line in [f"{k}: {v}" for k, v in report.items()]:
-        print(line)
-    if problems:
-        print("---", file=sys.stderr)
-        for p in problems:
-            print(f"问题：{p}", file=sys.stderr)
-        print("修复：python -m pip install 'pydantic>=2'", file=sys.stderr)
-        print("说明：legacy 脚本（scripts/*.py 旧 7 个）纯标准库可继续使用，不受影响。", file=sys.stderr)
-        return EXIT_DEPENDENCY
-    print("环境就绪。下一步：python scripts/kb.py schemas export && python -m unittest discover -s scripts/tests -t scripts")
-    return EXIT_OK
+        ready = False
+    if not ready:
+        env = USER_ROOT / ".venv"
+        exe = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        if args.install:
+            import venv
+            if not exe.is_file():
+                venv.create(env, with_pip=True)
+            if subprocess.call([str(exe), "-m", "pip", "install", "pydantic>=2,<3"]):
+                return 3
+        if exe.is_file() and Path(sys.executable).absolute() != exe.absolute():
+            return subprocess.call([str(exe), __file__] + (["--prepare"] if args.prepare else []))
+        print("ready: False\n缺少 pydantic 2。可继续对话写作。需要本地功能时，经同意用 --prepare --install 安装到独立环境。")
+        return 3
+    print(f"ready: True\npython: {sys.executable}\npydantic: {pydantic.VERSION}\ndata_root: {USER_ROOT}", flush=True)
+    if args.prepare:
+        return subprocess.call([sys.executable, str(SCRIPTS_DIR / "kb.py"), "db", "init"])
+    return 0
 
 
 if __name__ == "__main__":

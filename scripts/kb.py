@@ -36,6 +36,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import json
 import sys
 from datetime import datetime, timezone
@@ -53,7 +54,7 @@ except ImportError as exc:  # 依赖缺失（pydantic 未安装）
     print("安装指引：python -m pip install 'pydantic>=2'", file=sys.stderr)
     sys.exit(EXIT_DEPENDENCY)
 
-KB_VERSION = "1.3.0"  # 学生素材预处理、审核通过后直接导出
+KB_VERSION = "1.4.0"  # 保存指定版本、审核依据检查
 
 ENTITY_NAMES = sorted(ENTITIES)
 
@@ -315,6 +316,8 @@ def cmd_db_init(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     ok = integrity_check(conn)
     conn.close()
+    from core.paths import USER_ROOT
+    report["data_root"] = str(USER_ROOT)
     report["integrity_ok"] = ok
     _print_json(report)
     return EXIT_OK if ok else EXIT_ERROR
@@ -397,6 +400,16 @@ def cmd_cache_lookup(args: argparse.Namespace) -> int:
         "entries": [e.to_dict() for e in entries[:limit]],
     }, ensure_ascii=False, indent=2))
     return EXIT_OK
+
+
+def cmd_cache_trim(args):
+    from core.cache import CacheManager
+    try:
+        _print_json(CacheManager().trim(args.max_mb, dry_run=not args.apply))
+        return EXIT_OK
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_USAGE
 
 
 def cmd_cache_purge(args: argparse.Namespace) -> int:
@@ -714,6 +727,10 @@ def cmd_case_add(args: argparse.Namespace) -> int:
     if not isinstance(data, dict):
         print("错误：stdin 顶层不是 JSON 对象", file=sys.stderr)
         return EXIT_INVALID
+    from core.case_lib_cli import contains_identifiers
+    if contains_identifiers(data):
+        print("请先匿名化案例中的标识和联系方式，再存档。", file=sys.stderr)
+        return 2
     if "source_material" in data and "background" not in data:
         data = _v1_case_to_record(data)
     conn, repo = _open_repo()
@@ -964,7 +981,7 @@ def cmd_write(args):
                     deps=deps, analysis_id=args.analysis, style_id=args.style,
                     profile_id=args.profile, source_ids=source_ids,
                     mode=args.mode, model_mode=args.model_mode,
-                    use_cache=not args.no_cache)
+                    use_cache=not (args.no_cache or args.result))
     except ResultBindingError as exc:
         print(f"错误：结果绑定不一致：{exc}", file=sys.stderr)
         return EXIT_INVALID  # 误回灌保护：结果与当前请求不匹配 exit 2
@@ -989,6 +1006,24 @@ def cmd_write(args):
     return EXIT_OK
 
 
+def cmd_draft_save(args):
+    from core.draft_import import save_text
+
+    conn, repo = _open_repo()
+    try:
+        text = Path(args.file).read_text(encoding="utf-8-sig") if args.file else sys.stdin.read()
+        _print_json(save_text(repo, text, sources=args.source, topic_id=args.topic, mode=args.mode))
+        return EXIT_OK
+    except OSError as exc:
+        print(f"无法读取草稿：{exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except ValueError as exc:
+        print(f"无法保存：{exc}" if not hasattr(exc, "errors") else "草稿格式错误，请检查标题、正文与来源。", file=sys.stderr)
+        return EXIT_INVALID
+    finally:
+        conn.close()
+
+
 def cmd_audit(args):
     """审核当前稿件，可选在审核通过后直接导出。"""
     from core.audit import (AuditInputError, audit, build_audit_grounding,
@@ -1006,12 +1041,13 @@ def cmd_audit(args):
             draft = deps.repo.get_draft(args.draft)
             if draft is None:
                 raise AuditInputError(f"draft 不存在：{args.draft}")
-            digest = _request_digest("audit", args.draft, args.model_mode,
-                                     draft.mode, draft_content_hash(draft))
+            grounding = build_audit_grounding(deps.repo, draft)
+            digest = _request_digest("audit", args.draft, args.model_mode, draft.mode,
+                                     draft_content_hash(draft), json.dumps(grounding, sort_keys=True))
         if args.prompt_only:
             prompt, truncated, audited_chars = build_audit_prompt_with_budget(
                 draft_fulltext(draft), draft.title, args.model_mode,
-                mode=draft.mode, grounding=build_audit_grounding(deps.repo, draft))
+                mode=draft.mode, grounding=grounding)
             _print_json({"operation": "audit", "schema_version": SCHEMA_VERSION,
                          "request": {"draft_id": args.draft, "model_mode": args.model_mode},
                          "input_digest": digest, "expected_output": "audit",
@@ -1025,6 +1061,7 @@ def cmd_audit(args):
         if args.render and ptr.get("passed") and ptr["status"] == "success":
             # 复用正式导出路径，再核对当前稿件和审核记录。缓存中只存审核指针。
             ptr["output"] = finalize(draft_id=args.draft, audit_id=ptr["audit_id"], deps=deps)
+            ptr["output"]["file"] = str(deps.store.artifacts_dir / Path(ptr["output"]["path"]).name) if ptr["output"].get("path") else None
             if ptr["output"]["status"] != "success":
                 _print_json(ptr)
                 return EXIT_ERROR
@@ -1300,10 +1337,13 @@ def cmd_test(_args):
 
     from core.paths import SCRIPTS_DIR
 
-    r = subprocess.run(
-        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
-        cwd=str(SCRIPTS_DIR))
-    return r.returncode
+    import os
+    import tempfile
+    # 包内自检不许读写辅导员的真实资料。
+    with tempfile.TemporaryDirectory() as scratch:
+        return subprocess.call(
+            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
+            cwd=str(SCRIPTS_DIR), env={**os.environ, "CW_HOME": scratch})
 
 
 class KbArgumentParser(argparse.ArgumentParser):
@@ -1402,6 +1442,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_cl.add_argument("--active-only", action="store_true", help="只列未过期条目")
     p_cl.add_argument("--limit", type=int, default=50, help="输出上限（防整库 dump）")
     p_cl.set_defaults(func=cmd_cache_lookup)
+    trim = p_cache_sub.add_parser("trim", help="按容量整理可再生成的缓存，默认只预览")
+    trim.add_argument("--max-mb", type=int, default=100)
+    trim.add_argument("--apply", action="store_true")
+    trim.set_defaults(func=cmd_cache_trim)
     p_cp = p_cache_sub.add_parser("purge", help="清理过期条目（默认 dry-run，--apply 才删）")
     p_cp.add_argument("--apply", action="store_true")
     p_cp.add_argument("--ns", choices=["raw", "processed", "extraction", "tasks"])
@@ -1512,6 +1556,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_ctx.add_argument("--model-mode", default="economy",
                        choices=["economy", "standard", "deep"])
     p_ctx.set_defaults(func=cmd_context_for_write)
+
+    draft = sub.add_parser("draft", help="保存已选定的文字，不重新生成")
+    save = draft.add_subparsers(dest="action", required=True).add_parser("save")
+    save.add_argument("--file", help="第一行标题，余下为正文；不填则读 stdin")
+    save.add_argument("--source", action="append", default=[], help="原始材料 ID，可重复")
+    save.add_argument("--topic", help="关联已筛查的选题")
+    save.add_argument("--mode", choices=["article", "guide", "report", "outline", "commentary"], default="article")
+    save.set_defaults(func=cmd_draft_save)
 
     p_write = sub.add_parser("write", help="LLM 写作：白名单上下文 → DraftRecord（案例 --mapping / 通用 --topic）")
     p_write.add_argument("--mapping", help="映射 id（案例写作入口；无 --mapping 时走通用写作）")

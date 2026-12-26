@@ -56,6 +56,7 @@ _COMMON = {
         "inputs": ["素材、读者和交付要求", "已有草稿"],
         "routing": [
             "日常任务按 SKILL.md 直接给文字，不自动入库",
+            "已有正文：kb.py draft save --source <素材 ID>，改前改后分开保存",
             "正式案例：kb.py ingest --student → extract case_facts → mapping → write --mapping",
             "正式通用稿：extract topic_signal → 热点须先 hot link → write --topic",
             "审核并导出：kb.py audit --draft <id> --render（模型命令或绑定结果）",

@@ -1,60 +1,29 @@
-# 完整仓库的可选出稿工具
+# 本地操作指南（由助手执行）
 
-**辅导员初次使用请看[三步说明](../../README.md)。** WorkBuddy 上传包已包含日常写作指引。下文仅供使用完整仓库、需要保存来源和审核记录的维护者参考。
+日常对话只需 SKILL.md。只在老师要求存档、查库、正式审核或调用数据工具时读本页。命令相对技能根目录执行，以下用 python 表示实际可用的 Python 3.10+。用户只看结果。
 
-## 准备一次
+## 第一次启用
 
-下载并解压完整项目源码至独立目录，用终端进入该目录。已有本地数据时不要覆盖旧目录。
+运行 `python scripts/bootstrap.py --prepare`。已有 pydantic 2 时会初始化本地库并返回解释器路径和资料目录。后续用返回的解释器。缺少依赖时说明所需下载，获同意再执行 `python scripts/bootstrap.py --prepare --install` 创建独立环境。无运行权限或环境不可用时可继续直接写稿和人工核对，说明哪些工作未完成。严禁宣称已审核或保存。
 
-```bash
-python -m pip install "pydantic>=2"
-python scripts/kb.py db init
-```
+上传包默认在当前系统用户的应用数据目录中保存资料，程序更新不替换资料。可用 CW_HOME 明确选择另一个私有目录。源码开发版沿用项目目录。共享电脑按系统账号或独立目录隔离，不共享学生资料。
 
-使用 Python 3.10 或更高版本。脚本负责处理文件和检查记录，写作和语义审核由 Agent 或外部模型完成。在能读写文件和运行命令的 Agent 中打开仓库即可试用。
+## 选最短路径
 
-> 请读 SKILL.md。把附件里的公开报名通知写成办事指南，按正式流程出稿。直接使用你的模型，保留材料出处，审核通过后给我 Markdown 路径和需要核对的地方。
+- **只存稿**。将已确认的 Markdown 从标准输入送给 `python scripts/kb.py draft save`，也可用 `--file 稿件.md`。首行是标题，后面是正文。返回的是草稿，不是审核记录。「再短一点」先改对话里的上一版。老师要求留存就再保存，原版本保留。
+- **存为案例**。只把老师同意保存的匿名方法写入 `kb.py case add` 的标准输入，例如 `{"source_material":"班会演示提前一天设提醒","title_used":"班会提醒","tags":["新生"]}`。先用 `kb.py search case 提醒` 检查是否已有同类案例。不会默认把谈话、发言或名单入库。
+- **正式出稿**。先用 `kb.py ingest --student` 从标准输入接收已经人工匿名化的原始事实。保留 source_id。把确认版用 `kb.py draft save --source <source_id>` 保存，热点稿还需 `--topic <已绑定的选题>`。用 `kb.py audit --draft <draft_id> --render` 做一次全稿审核和导出。不要把稿件本身作为证据。只审核就省略 --render。多份依据可重复使用 --source。已有依据完整的草稿直接审核。
+- **从库里写**。需要复用已有案例时，`extract <doc> --extractor case_facts` → `mapping --case <id> --profile pro-school` → `write --mapping <id>`。画像为空时不要虚构校情，可按普通写作先写好再存稿。政策与指南用 `extract <doc> --extractor topic_signal` → `write --topic <id> --mode guide`，无须案例。热榜须核对原文并用 `hot link --topic <id> --hot <ref>` 绑定审核状态。
 
-以下命令给维护者和 Agent 使用。把尖括号中的 ID 换成上一步返回值。`<LLM_COMMAND>` 表示可从标准输入读提示词、从标准输出返回 JSON 的现有命令。没有该命令时用下文的 Agent 模式。
+## 怎么处理模型步骤
 
-## 选一条路径
+语义命令都由助手用 `--prompt-only` 获取提示词，按要求生成 JSON。将返回的 operation、input_digest 与本次生成的 result 组成对象，暂存在私有目录，使用同一命令加 `--result <文件>` 提交后清理临时结果。已配置外部模型命令时也可用 `--llm-cmd`。只传必要片段和引用，不传整库。事实附 evidence_ids，推断附 basis。详见[接入契约](../integration/agent-integration.md)。
 
-**公开通知、指南和政策**
+审核必须覆盖当前全文。校验缺失、草稿改动、正文截断、事实无依据或审核失败时停止出稿，阅读 fixes，指出最少的修改或补证要求。数字在原文中出现也要检查对象和上下文是否对应。改后重新取请求并审核。不自动使用 --force。通过后交付 output.file 指向的 Markdown，提示由辅导员复核。
 
-```bash
-python scripts/kb.py ingest --file 通知.txt
-python scripts/kb.py extract <document_id> --extractor topic_signal --llm-cmd "<LLM_COMMAND>"
-python scripts/kb.py write --topic <topic_id> --mode guide --llm-cmd "<LLM_COMMAND>"
-```
+## 查阅与维护
 
-若来自热榜，先核对原始来源，在写作前用 `kb.py hot link --topic <topic_id> --hot <ref>` 绑定筛查结果。详见[热点规则](../../references/hot-trend.md)。
-
-**已匿名的真实案例**
-
-先执行 `python scripts/kb.py profile dump`。画像为空时，用实际读者情况替换示例后执行一次 `python scripts/kb.py profile set student_profile "本校主要面向大一新生开展入学教育"`。不要覆盖已有画像或猜测校情。
-
-```bash
-python scripts/kb.py ingest --student --file 已匿名案例.txt
-python scripts/kb.py extract <document_id> --extractor case_facts --llm-cmd "<LLM_COMMAND>"
-python scripts/kb.py mapping --case <case_id> --profile pro-school --llm-cmd "<LLM_COMMAND>"
-python scripts/kb.py write --mapping <mapping_id> --llm-cmd "<LLM_COMMAND>"
-```
-
-普通 `ingest` 会在本地存原文。`--student` 在存储前处理标题和正文中的常见学号、手机号、身份证号、邮箱等，不能与 `--url` 同用。姓名和事件组合要提前人工处理。长数字也可能被误判，核对必要的日期和编号。旧数据不会自动清理。
-
-## 审核和导出
-
-```bash
-python scripts/kb.py audit --draft <draft_id> --render --llm-cmd "<LLM_COMMAND>"
-```
-
-审核包含八项自查、标点和去 AI 痕迹检查。成功后看 `output.path`。有警告时先读审核记录，作者仍须核对来源、隐私和最终文字。仅审核可省略 `--render`。已有当前稿件的有效审核时，可用 `kb.py output render --draft <draft_id> --audit <audit_id>` 再次导出。
-
-**Agent 模式**适用于提取、映射、写作和审核。以审核为例，先取请求，再由 Agent 根据提示词填写结果文件。
-
-```bash
-python scripts/kb.py audit --draft <draft_id> --prompt-only
-python scripts/kb.py audit --draft <draft_id> --result 审核.json --render
-```
-
-结果文件须包含 `operation`、原样复制的 `input_digest` 和装有本次模型答复的 `result`。改稿后重取请求并重审。审核失败、正文截断或摘要不匹配时停止导出。[接入详情](../integration/agent-integration.md) · [故障排查](troubleshooting.md)
+- 「以后按这个风格」仅保存明确同意的偏好，先查 `kb.py profile dump`，再用 `kb.py profile set student_profile <读者描述>` 或 `title_style_preference`，不写学生原话和身份信息。
+- 「看我的档案」执行 `python scripts/database_check.py`。安装包只在此时解包本地 3D 页面，启动无需 Node.js，不开服务。无图形界面时用 --no-open，返回路径。页面包含私人资料，切勿对外转发。普通检索无需生成页面。
+- 「备份资料」使用 `python scripts/library_transfer.py export <新文件.zip>`。先停止其他写入。仅从本人可信备份用 `restore <备份.zip>` 恢复至全新 CW_HOME 目录，不能覆盖旧库。备份未加密，不要上传。单独的 `kb.py backup create` 只备份 SQLite 索引。
+- `kb.py cache trim --max-mb 100` 预览按过期及最近使用情况整理缓存的范围，用户确认后加 --apply。不会清理个人案例。纯文字查询不要启动可视化。

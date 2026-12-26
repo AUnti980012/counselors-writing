@@ -1,8 +1,8 @@
 ---
-description: 按读者写群通知、初稿或正式成稿
-argument-hint: 材料 + 发给谁 + 希望拿到什么
+description: 高校辅导员写班会推文、学生通知、工作案例或正式成稿
+argument-hint: 材料 + 想写给谁，可选字数和语气
 ---
 
-按 SKILL.md 处理 $ARGUMENTS。日常通知、改稿、问答与文章初稿直接交付文字。保留例外和期限，疑点单列，不自动入库。
+按 SKILL.md 处理 $ARGUMENTS。默认直接交付正文，疑点另列，不自动入库。
 
-正式出稿按 docs/user/quickstart.md 执行。学生案例先人工匿名化，再用 `kb.py ingest --student`。政策与指南用通用路径。热点必须核对原始来源并绑定审核状态。最后用 `kb.py audit --draft <id> --render` 配合模型命令或带摘要的结果文件。未通过则给修改建议，不强制导出。
+「存档」用 `kb.py draft save` 保存当前版。「正式出稿」按 docs/user/quickstart.md 绑定原始依据，已有稿件不重新生成。要查案例库、风格库或热点才运行对应命令。匿名化必须先于入库。用 `kb.py audit --draft <id> --render` 配合模型命令或绑定结果，失败则给修改建议，不强制导出。

@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from pydantic import ValidationError
 
 from core.hashing import content_hash_text
-from core.paths import BACKUPS_DIR, ROOT
+from core.paths import BACKUPS_DIR, DATA_DIR
 from core.repo import Repository
 from core.schema import (AuditRecord, CaseRecord, DraftRecord, DraftSection,
                          EffectDimension, EffectRecord, ProfileProvenance,
@@ -136,7 +136,7 @@ class LegacyImporter:
                  case_file: Path = None, style_file: Path = None,
                  school_file: Path = None, backup_dir: Path = None):
         self.repo = repo
-        data_dir = ROOT / "data"
+        data_dir = DATA_DIR
         self.case_file = Path(case_file) if case_file else data_dir / "case_library" / "cases.jsonl"
         self.style_file = Path(style_file) if style_file else data_dir / "style_library" / "index.json"
         self.school_file = Path(school_file) if school_file else data_dir / "profiles" / "school.json"
