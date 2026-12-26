@@ -8,8 +8,8 @@ argument-hint: 修改目标 + 文章文件 / draft id
 **输入**：$ARGUMENTS（修改目标 + 文章文件路径或 draft id）
 
 **步骤**
-1. 机械项（确定性）：`kb.py deai --fix <file>` + `kb.py punctuation --fix <file>`
-2. 语义项：读 draft 全文做有界修订（保留事实依据，不无条件全文重写）
+1. 可选检查 `kb.py deai <file>` 和 `kb.py punctuation <file>`。先判断上下文，再采纳建议。只有明确要求才自动修复。
+2. 通读上下段后只改指定范围。去 AI 味时保留承接、具体细节和原篇幅，不拆成碎句。
 3. 正式稿有改动 → 对当前版本重新 `kb.py audit --draft <id>`
 
 **输出**：修订后正文 + 修改摘要/差异

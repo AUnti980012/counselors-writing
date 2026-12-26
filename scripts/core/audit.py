@@ -346,6 +346,12 @@ privacy 姓名、地点、稀有事件组合及私下谈话能否定位个人。
 copyright 引用、图片、转载是否有侵权风险。
 format 标题核心问题是否在正文得到回答。标题承诺解读具体事件而正文未解释需指出。指南要能照做。
 只返回 JSON 对象。issues 数组每项含 check（英文项名）、verdict（pass/warn/fail）、note（理由和改法）、location（位置）。summary 用一句话说明。"""
+    if mode in ("article", "commentary"):
+        fixed += (
+            "\n对公众号稿通读相邻段落，检查主要判断是否展开，转折有没有依据。"
+            "连续碎句或跳跃处在 format 里点明位置和改法，保留有意的短段。"
+            "仅凭字数、段落长短或某个连接词不得判 fail，不把指定短稿扩成长稿。"
+        )
     tail = "\n仅输出 JSON。"
 
     # 来源/证据上下文：独立有界预算，先缩（正文优先——P0-2）。
@@ -453,7 +459,7 @@ def audit(*, draft_id: str, llm_fn: Callable[[str], str],
     body_has_factual_assertion = _body_has_factual_assertion(fulltext)
     grounding = build_audit_grounding(deps.repo, draft)
     evidence_key = json.dumps(grounding, sort_keys=True, ensure_ascii=False)
-    cache_key = audit_cache_key(draft_id, model_mode, content_digest + draft.mode + evidence_key)
+    cache_key = audit_cache_key(draft_id, model_mode, "v4.1:" + content_digest + draft.mode + evidence_key)
     audit_id = audit_id_for(draft_id, model_mode)
 
     # P3-3：--result 绑定预检必须先于 Cache Lookup（HIT 不能绕过 binding 校验）

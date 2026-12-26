@@ -99,7 +99,7 @@ _COMMON = {
         "purpose": "文章修订：按修改目标（压缩/文风/逻辑/降 AI 痕迹）修订，保留事实与有效信息",
         "inputs": ["修改目标", "文章文件 / draft id"],
         "routing": [
-            "机械项：kb.py deai --fix + kb.py punctuation --fix（确定性，零 LLM）",
+            "机械检查：kb.py deai + kb.py punctuation，按上下文采纳，明确要自动修复时再用 --fix",
             "语义项：LLM 读 draft 全文做有界修订（保留事实依据，不无条件重写全文）",
             "正式稿任何改动 → 重新 kb.py audit --draft；变更的事实须重新核验证据，不得复用旧审核结论",
         ],

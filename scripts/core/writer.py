@@ -76,7 +76,9 @@ def writing_cache_key(anchor: str, mode: str, model_mode: str,
                       content_digest: str) -> str:
     """cache key 纳入输入内容哈希：输入（topic/source/style/profile）编辑后 cache miss 重跑。
     anchor：案例写作 = f"mapping:{mapping_id}"；通用写作 = f"topic:{topic_id}"。"""
-    seed = f"{anchor}:{mode}:{content_digest}"
+    # 旧版文章的短稿缓存不能代替新版完整稿，指南和提纲等不受影响。
+    revision = "prose-v1:" if mode in ("article", "commentary") else ""
+    seed = f"{revision}{anchor}:{mode}:{content_digest}"
     digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
     # tasks 命名空间 key 契约前缀为 analysis:（cache.py NAMESPACE_SPECS）
     return f"analysis:writing:{mode}:{digest}:{model_mode}:{SCHEMA_VERSION}"
@@ -116,6 +118,17 @@ def _style_projection(style) -> Dict[str, Any]:
         "narrative_patterns": [s[:_MAX_SHORT] for s in style.narrative_patterns][:_MAX_ITEMS],
         "communication_features": [s[:_MAX_SHORT] for s in style.communication_features][:_MAX_ITEMS],
     }
+
+
+def _style_block(style):
+    """只传必要的风格特征，优先给出叙事与段落方法。"""
+    values = [f"structure={style.get('structure') or ''}", f"tone={style.get('tone') or ''}"]
+    for key in ("paragraph_features", "narrative_patterns", "sentence_features",
+                "opening_patterns", "ending_patterns", "title_patterns"):
+        hints = (style.get(key) or [])[:2]
+        if hints:
+            values.append(f"{key}={' / '.join(hints)[:160]}")
+    return "\n[风格] " + "；".join(values)
 
 
 def _topic_projection(topic) -> Dict[str, Any]:
@@ -288,8 +301,15 @@ _GENERIC_MODE_INSTRUCTION = {
 
 
 def _mode_section_hint(mode: str) -> str:
-    if mode == "article":
-        return "sections 按内容自然分段。heading 可留空，或写给读者看的小标题，禁止把结构标签当作标题。"
+    if mode in ("article", "commentary"):
+        return (
+            "写能独立刊发的完整公众号稿。用户指定的篇幅和体裁优先。普通稿参考 1200～1800 字，"
+            "深度稿参考 1800～3000 字。材料不足时少写，不靠重复或虚构凑字。"
+            "围绕一个核心问题写下去。每段用几句话展开一层意思，由具体经过引出观察、解释和判断。"
+            "主体自然段通常 80～200 字，长短句交错，意思转折或视角变化处再换段。"
+            "避免一句一段、口号式排比和逐段加标题。sections 的 heading 默认留空，"
+            "content 内可用空行分隔多个自然段。收尾回应前文，不强制列行动清单。"
+        )
     if mode == "outline":
         return "sections 是大纲的段落要点（heading 填小标题，content 填要点）。"
     return "sections 按内容自然分段（heading 可空）。"
@@ -320,7 +340,7 @@ def _case_block(c: Dict[str, Any], i: int) -> str:
 def _writing_rules(instruction, mode, model_mode, max_chars):
     """不同写作入口共用一次字段说明、事实要求和篇幅预算。"""
     lines = [instruction]
-    if model_mode == "economy":
+    if model_mode == "economy" and mode not in ("article", "commentary"):
         lines.append("简洁作答，直接给正文。")
     lines.extend([
         "## 输出 JSON 字段（不写托管的 ID、时间戳和血缘）",
@@ -330,8 +350,8 @@ def _writing_rules(instruction, mode, model_mode, max_chars):
         "claims 只列推断和建议，使用 derived_pattern 或 recommendation，附 basis。可留空列表。",
         "政策数字、日期、机构、引文、案例和结果须有素材支持。区分来源陈述、已核实事实和建议。",
         "保留适用对象、办理入口、截止时间和例外。分清不同人的任务。缺失或冲突时标待核实。",
-        "隐去姓名、学号和能定位个人的事件组合。用具体动作代替评价，结尾给读者一个可执行的建议。",
-        "参考文风只迁移选材和节奏，不抄句子，不加媒体署名、虚构采访或原文没有的数据。",
+        "隐去姓名、学号和能定位个人的事件组合。没有原话不代拟引语，不夸大效果。",
+        "风格样本只参考选材、叙事和段落节奏。篇章要求优先，不套用样本句式、媒体署名或未经证实的事实。",
     ])
     fixed = "\n".join(lines)
     tail = "\n\n只输出一个合法 JSON 对象。"
@@ -378,13 +398,7 @@ def build_write_prompt(*, mapping: Dict[str, Any], profile: Dict[str, Any],
         mapping.get("differences") or [])
     if mapping.get("rationale"):
         mapping_block += "；依据：" + mapping["rationale"]
-    style_block = None
-    if style:
-        style_block = ("\n[风格] " +
-                       f"structure={style.get('structure') or ''}；tone={style.get('tone') or ''}；"
-                       f"title_patterns={' / '.join(style.get('title_patterns') or [])}；"
-                       f"opening_patterns={' / '.join(style.get('opening_patterns') or [])}；"
-                       f"ending_patterns={' / '.join(style.get('ending_patterns') or [])}")
+    style_block = _style_block(style) if style else None
     topic_block = None
     if topic:
         topic_block = ("\n[选题] " +
@@ -477,13 +491,8 @@ def build_generic_write_prompt(*, topic: Dict[str, Any],
         if not _add(_source_block(s)):
             dropped.append("sources")
             break
-    if style:
-        sb = ("\n[风格] " +
-              f"structure={style.get('structure') or ''}；tone={style.get('tone') or ''}；"
-              f"title_patterns={' / '.join(style.get('title_patterns') or [])}；"
-              f"opening_patterns={' / '.join(style.get('opening_patterns') or [])}")
-        if not _add(sb):
-            dropped.append("style")
+    if style and not _add(_style_block(style)):
+        dropped.append("style")
     if profile:
         pb = ("\n[学校画像] " +
               f"school_name={profile.get('school_name') or '(未知)'}；"
