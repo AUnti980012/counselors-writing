@@ -14,7 +14,7 @@
 - `/database-check` 可视化检查已落地：`commands/database-check.md` + `scripts/database_check.py`（导出 counselors-writing → RhineLabUI `archives.json` 并打开本地可视化档案阵列；内部调用 `scripts/export_rhinelab.py`）。可视化是只读导出，数据以 canonical JSON 为真相源，不修改知识库。
 - M14 出稿/审核/热点门禁收口已落地（本次修复）：`output render` 强制 `--audit`（存在/属当前草稿/passed/内容摘要一致，否则 exit 2），`--force` 跳过但血缘留痕 `forced=true`；`kb.py hotlist` 与 `cw.py hot` 统一输出带审核状态的榜单，`kb.py hot link --topic --hot` 把热点审核状态绑定到 TopicRecord，`kb.py write --topic` 对未筛查/未通过热点 fail-closed；审核正文优先、来源先缩，截断即 `passed=false`；提取截断与热点溯源写入实体/ExtractionRecord；草稿状态机接通（audit 通过→reviewed，出稿→final）。
 - 版本：Skill `4.1.0` / KB `1.4.0` / Schema `1.2.0` / DB `3`。
-- 4.1.0 预览版。仅面向高校辅导员。日常文字请求不走知识库。正式稿用 `audit --render`，保留单独审核与导出。学生材料先人工匿名化，再用 `ingest --student`。
+- 4.1.0 正式版。仅面向高校辅导员。日常文字请求不走知识库。正式稿用 `audit --render`，保留单独审核与导出。学生材料先人工匿名化，再用 `ingest --student`。
 
 ### 辅导员上传包
 

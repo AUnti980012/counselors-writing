@@ -1,12 +1,14 @@
 # 高校辅导员写作助手
 
-把班会笔记写成学工公众号推文，把学院通知改成学生看得懂的班群消息。专为高校辅导员设计。
+专为高校辅导员设计。把班会笔记写成一篇完整的学工公众号文章，也能把学院通知改成学生看得懂的班群消息。
 
-**[下载 WorkBuddy 技能包 · counselors-writing.zip](distribution/counselors-writing.zip?raw=true)**　[一页上手说明](distribution/first-use.pdf)　[更多辅导员写作示例](使用说明.md)
+**[下载 WorkBuddy 技能包（1.85 MB）](https://github.com/AUnti980012/counselors-writing/releases/download/v4.1.0/counselors-writing.zip)**　[一页上手说明（PDF）](https://github.com/AUnti980012/counselors-writing/releases/download/v4.1.0/first-use.pdf)　[读完整范文](assets/article-example.md)
+
+[v4.1.0 正式版](https://github.com/AUnti980012/counselors-writing/releases/tag/v4.1.0) · 2026年12月26日 · [更多写作示例](使用说明.md)
 
 ## 第一次使用，只做三步
 
-1. **下载**上面的 `counselors-writing.zip`，保留压缩包，不用解压。收到同事转发的同名文件也可以直接用。请勿上传整个仓库。
+1. **下载**上面的 `counselors-writing.zip`，保留压缩包，不用解压。收到同事转发的同名文件也可以直接用。请选这个文件，跳过 GitHub 自动生成的「Source code」压缩包。
 2. **导入**。打开电脑上的 WorkBuddy，进入「专家·技能·连接器」→「技能」→「添加技能」→「上传技能」，选择刚才的 ZIP。[查看官方说明](https://wb.tencentbuddy.com/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)
 3. **试写**。新建对话，选中 `counselors-writing`。发「第一次使用」看示例，或者直接贴下面的虚构材料。
 
@@ -42,10 +44,14 @@
 
 对话写作随装随用。本地存档和程序审核需要允许助手运行 Python 3.10+ 并有 pydantic 2，首次由助手检查。没有环境仍可写作。三维查看需要支持 WebGL 的浏览器，安装包无需 Node.js。
 
+## 从旧版升级
+
+如果旧版目录里存有案例、画像或历史稿件，更新前请先备份整个旧目录。新版上传包把资料单独保存在本机，不会自动搬迁旧目录里的数据。详见[本地资料与迁移说明](docs/user/quickstart.md#查阅与维护)。
+
 <details>
 <summary>维护者入口与版本说明</summary>
 
-v4.1.0 预览版保留写作、报媒风格、案例库、热点筛查、审核、复盘、备份与离线三维档案。安装包附带压缩模型和界面音效，不含背景音乐。个人资料独立存放，请不要把导出的备份或档案页面当作技能包分享。
+v4.1.0 正式版支持报媒文风参考、案例检索、热点筛查、审校、复盘、备份与离线三维档案。安装包附带压缩模型和界面音效，不含背景音乐。个人资料独立存放，请不要把导出的备份或档案页面当作技能包分享。
 
 [本地操作](docs/user/quickstart.md) · [维护说明](AGENTS.md) · [更新记录](CHANGELOG.md) · [MIT License](LICENSE)
 
